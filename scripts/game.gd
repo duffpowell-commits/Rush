@@ -89,6 +89,7 @@ var rush_btn: Button
 var end_btn: Button
 var note: Label
 var feedback: Label
+var burn_warning: Label
 var field: Control
 var sheet_box: VBoxContainer
 var _settings: Node
@@ -236,20 +237,55 @@ func _build() -> void:
 	note.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(note)
 	feedback = UI.label("", 15, UI.ACCENT)
-	feedback.add_theme_font_size_override("font_size", mini(UI.font_size(15), 19))
+	feedback.add_theme_font_size_override("font_size", UI.font_size(17))
 	feedback.name = "FeedbackStrip"
+	feedback.anchor_left = 0.25  # clear of the first ticket’s NEXT WALK tab
 	feedback.anchor_right = 1.0
 	feedback.anchor_top = 0.0
 	feedback.anchor_bottom = 0.0
 	feedback.offset_left = 10
 	feedback.offset_right = -10
-	feedback.offset_top = station_rect(0).position.y - 51
-	feedback.offset_bottom = station_rect(0).position.y - 29
+	feedback.offset_top = _rail_y() - 24
+	feedback.offset_bottom = _rail_y()
 	feedback.autowrap_mode = TextServer.AUTOWRAP_OFF
 	feedback.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	feedback.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	feedback.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	add_child(feedback)
-	get_node("/root/Subs").compact_y = feedback.offset_top  # caption and feedback share a reserved strip
+	feedback.add_theme_color_override("font_outline_color", Color.BLACK)
+	feedback.add_theme_constant_override("outline_size", 5)
+	burn_warning = UI.label("", 18)
+	burn_warning.name = "BurnWarning"
+	burn_warning.anchor_right = 1.0
+	burn_warning.offset_left = 10
+	burn_warning.offset_right = -10
+	burn_warning.offset_top = station_rect(0).position.y - 28
+	burn_warning.offset_bottom = station_rect(0).position.y
+	burn_warning.autowrap_mode = TextServer.AUTOWRAP_OFF
+	burn_warning.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	burn_warning.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	var warning_style := StyleBoxFlat.new()
+	warning_style.bg_color = Color.BLACK if UI.contrast() else Color("51201c")
+	warning_style.set_border_width_all(2)
+	warning_style.border_color = UI.ink() if UI.contrast() else UI.key("bad")
+	warning_style.set_corner_radius_all(5)
+	burn_warning.add_theme_stylebox_override("normal", warning_style)
+	burn_warning.add_theme_color_override("font_outline_color", Color.BLACK)
+	burn_warning.add_theme_constant_override("outline_size", 6)
+	add_child(burn_warning)
+	if field.size.x >= 900: # landscape has unused header space between the clock and corner buttons
+		feedback.anchor_left = 0.0
+		feedback.anchor_right = 0.5
+		feedback.offset_left = 190
+		feedback.offset_right = -150
+		feedback.offset_top = 30
+		feedback.offset_bottom = 102
+		burn_warning.anchor_left = 0.5
+		burn_warning.offset_left = 150
+		burn_warning.offset_right = -190
+		burn_warning.offset_top = 30
+		burn_warning.offset_bottom = 102
+	get_node("/root/Subs").compact_y = station_rect(0).position.y - 52
 	for sh in get_tree().get_nodes_in_group("sheet"):   # open sheets stay on top of the rebuilt HUD
 		if sh.get_parent() == self:
 			move_child(sh, -1)
@@ -292,6 +328,8 @@ func _refresh_hud() -> void:
 		undo_btn.visible = false
 		if is_instance_valid(feedback):
 			feedback.text = ""
+		burn_warning.text = ""
+		burn_warning.hide()
 		for ch in get_children():
 			if ch.name.begins_with("Coach_"):
 				ch.hide()
@@ -321,11 +359,20 @@ func _refresh_hud() -> void:
 	if quits.is_empty() and not brk.is_empty():   # second wind: they'd quit, but sit out a turn instead
 		end_btn.text = "END TURN\n%s TAKES 5" % brk[0]
 	var burns: Array[String] = []   # every pan that burns, not just the first (8.5 pass)
-	for i in (k.pans.size() if quits.is_empty() and brk.is_empty() else 0):
+	for i in k.pans.size():
 		var p: Dictionary = k.pans[i]
 		if not p.is_empty() and p.left <= 0 and p.sat >= k.burn_limit(p):
 			burns.append(Kitchen.STATIONS[i])
-	if not burns.is_empty():
+	var wide := field.size.x >= 900
+	burn_warning.text = ("! BURNS NEXT TURN\n" if wide else "! BURNS NEXT TURN: ") + " + ".join(burns) if not burns.is_empty() else ""
+	burn_warning.visible = not burns.is_empty()
+	burn_warning.add_theme_color_override("font_color", UI.ink())
+	burn_warning.add_theme_font_size_override("font_size", fit_scaled_text(burn_warning.get_theme_font("font"), burn_warning.text, Vector2(burn_warning.size.x - 8, 64 if wide else 22), 28 if wide else 20))
+	# The guided checklist and generic coach own the lower band only when no burn is pending.
+	for ch in get_children():
+		if ch.name.begins_with("Coach_") and guide_cue().is_empty():
+			ch.visible = wide or burns.is_empty()
+	if not burns.is_empty() and quits.is_empty() and brk.is_empty():
 		end_btn.text = "END TURN\n%s BURN%s" % [" + ".join(burns), "S" if burns.size() == 1 else ""]
 	if end_btn.text == "END TURN" and not k.done and not between and k.tickets.is_empty() and k.incoming.is_empty():
 		end_btn.text = "END TURN\nFINISH SERVICE"   # every table is out: say what the button does now
@@ -510,7 +557,7 @@ func act(dedicated_rush := false) -> void:
 		var snd: String = {"FIRE": "fire", "RUSH": "rush", "PLATE": "plate", "RUN": "bell", "PREP": "click"}.get(what, "good")
 		get_node("/root/Audio").sfx(snd, 1.12 if what == "RUN" and k.served > served_before else randf_range(0.95, 1.05))
 		if what == "RUSH":
-			get_node("/root/Subs").cue("[sizzle: rushed]")
+			get_node("/root/Subs").cue("[Pan sizzles — rush]")
 		UI.buzz(15)
 		var c := station_rect(at).get_center()
 		var top := Vector2(c.x, station_rect(at).position.y - 6)   # words above the box, clear of its name
@@ -555,7 +602,8 @@ func _fx_text(pos: Vector2, text: String, col: Color, size: int = 28) -> void:
 	fx.append({"kind": "text", "pos": pos, "t": 0.0, "life": 0.9, "col": col, "text": text, "size": size})
 	if feedback != null:
 		feedback.text = text
-		feedback.add_theme_color_override("font_color", col)
+		feedback.add_theme_color_override("font_color", UI.ink())
+		feedback.add_theme_font_size_override("font_size", fit_scaled_text(feedback.get_theme_font("font"), text, Vector2(feedback.size.x - 4, 64 if field.size.x >= 900 else 22), 30 if field.size.x >= 900 else 20))
 
 
 func _fx_ring(pos: Vector2, col: Color, r: float = 60.0) -> void:
@@ -672,12 +720,12 @@ func end_turn() -> void:
 			_fx_text(cook_pos(c) + Vector2(0, -COOK_R - 30), "+%d STRESS" % d, UI.key("bad"), 24)
 	if k.tickets.any(func(t): return not tickets_before.has(t.id)):
 		get_node("/root/Audio").sfx("ticket", randf_range(0.95, 1.05))
-		get_node("/root/Subs").cue("[printer: new ticket]")
+		get_node("/root/Subs").cue("[Ticket printer — new order]")
 	if k.walked > walked_before and not get_node("/root/DebugMenu").god_mode:
 		lives = lives_max - k.walked
 		get_node("/root/Audio").sfx("walk")
 		get_node("/root/Audio").duck()
-		get_node("/root/Subs").cue("[chair scrapes: table walked]")
+		get_node("/root/Subs").cue("[Chair scrapes — table walked]")
 		UI.buzz(80)
 		_shake(12.0)
 		_fx_text(Vector2(field.size.x / 2, _rail_y() + 120), "TABLE WALKED!", UI.key("bad"), 40)
@@ -687,7 +735,7 @@ func end_turn() -> void:
 	for e in k.events:
 		if e.begins_with("BURN"):
 			get_node("/root/Audio").sfx("burn")
-			get_node("/root/Subs").cue("[sizzle: burn]")
+			get_node("/root/Subs").cue("[Pan crackles — burned]")
 			var bs: int = Kitchen.STATIONS.find(e.trim_prefix("BURN ON ").get_slice(",", 0))
 			if bs >= 0:
 				_fx_burst(station_rect(bs).get_center(), Color("6b6b6b"), 30)
@@ -702,12 +750,12 @@ func end_turn() -> void:
 		elif e.begins_with("FOX IN THE KITCHEN"):
 			_fox_t0 = Time.get_ticks_msec()
 			get_node("/root/Audio").sfx("door")
-			get_node("/root/Subs").cue("[yip and clatter: a fox is loose in the kitchen]")
+			get_node("/root/Subs").cue("[Yip and clatter — fox loose!]")
 			_shake(8.0)
 			UI.buzz(40)
 		elif e.ends_with("WALKED OUT"):
 			get_node("/root/Audio").sfx("door")
-			get_node("/root/Subs").cue("[door slams: cook walked out]")
+			get_node("/root/Subs").cue("[Door slams — cook walked out]")
 			var qn: String = e.trim_suffix(" WALKED OUT")
 			var house_left := 0
 			for hn in ["DEV", "MO"]:
@@ -744,7 +792,7 @@ func _service_done() -> void:
 	cash += k.tips + bonus
 	_record_best(level)
 	get_node("/root/Audio").sfx("level")
-	get_node("/root/Subs").cue("[chime: service %d done]" % level)
+	get_node("/root/Subs").cue("[Chime — service %d complete]" % level)
 	UI.buzz(40)
 	_after_move()
 	between = true
@@ -908,7 +956,7 @@ func buy(id: String, box: VBoxContainer) -> void:
 		perks.erase(id)
 		return
 	get_node("/root/Audio").sfx("level", 1.3)
-	get_node("/root/Subs").cue("[register: %s bought]" % Upgrades.ALL[id].name.to_lower())
+	get_node("/root/Subs").cue("[Register rings — %s bought]" % Upgrades.ALL[id].name.to_lower())
 	UI.buzz(25)
 	_shop_label()
 	_refresh_points()
@@ -1045,7 +1093,7 @@ func pick_perk(id: String) -> void:
 	if not have.has(id):
 		have.append(id)
 	cook_perks[levelup] = have
-	get_node("/root/Subs").cue("[cheer: %s learns %s]" % [levelup.to_lower(), Kitchen.PERKS[id][0].to_lower()])
+	get_node("/root/Subs").cue("[Cheer — %s learns %s]" % [levelup.to_lower(), Kitchen.PERKS[id][0].to_lower()])
 	get_node("/root/Audio").sfx("level", 1.2)
 	UI.buzz(30)
 	levelup = ""
@@ -1090,7 +1138,7 @@ func tonight() -> void:
 	var ns := new_station()
 	get_node("/root/Subs").clear()   # the twist's own cue, not the last turn's sizzle
 	if k.event != "":
-		get_node("/root/Subs").cue("[bell: %s]" % Kitchen.EVENTS[k.event][0].to_lower())
+		get_node("/root/Subs").cue("[Bell — %s]" % Kitchen.EVENTS[k.event][0].to_lower())
 	# Its own box, not sheet_box: a pause (back, focus-out) on top swaps sheet_box, and HEARD! must
 	# still close this card afterwards.
 	var box := UI.sheet(self)
@@ -1394,6 +1442,8 @@ func ticket_cook_total(t: Dictionary) -> int:
 
 
 func _coach_next() -> void:
+	if burn_warning != null and not burn_warning.text.is_empty() and field.size.x < 900:
+		return
 	if k != null and guide_step() < 4:
 		return # The first-ticket checklist replaces generic prompts.
 	if k == null or paused or over or between or is_instance_valid(twist_box):
@@ -1584,11 +1634,11 @@ func station_rect(i: int) -> Rect2:
 	return Rect2(x, y, shares[i] * unit, 170.0 - rail_extra())
 
 
-## Where a tap counts as this station: its whole column, gaps split with the neighbours, plus a
-## little above (8.5 plan #4: bigger, gap-free tap zones).
+## Where a tap counts as this station: its whole column, gaps split with the neighbours,
+## no invisible strip above the visible station (accidental drag-release guard).
 func station_hit(i: int) -> Rect2:
 	var r := station_rect(i)
-	return Rect2(r.position.x - 4.0, r.position.y - 16.0, r.size.x + 8.0, r.size.y + 16.0)
+	return Rect2(r.position.x - 4.0, r.position.y, r.size.x + 8.0, r.size.y)
 
 
 func cook_pos(c: int) -> Vector2:
@@ -1716,6 +1766,8 @@ func _end_gesture(id: int, p: Vector2) -> void:
 	var delta := p - _press_pos
 	var swipe := _press_rail and absf(delta.x) >= 45.0 and absf(delta.x) > absf(delta.y)
 	var short_tap := p.distance_to(_press_pos) < DRAG_THRESHOLD
+	var start_station := station_at(_press_pos)
+	var end_station := station_at(p)
 	_cancel_gesture()
 	if swipe:
 		if delta.x < 0 and rail_tickets().size() > 4:
@@ -1734,7 +1786,7 @@ func _end_gesture(id: int, p: Vector2) -> void:
 	elif short_tap:
 		if c >= 0 and not k.crew[c].out:
 			_select_cook(c)
-		else:
+		elif end_station < 0 or (start_station == end_station and cook_at(p) < 0):
 			tap(p)
 
 
@@ -1907,7 +1959,7 @@ func undo() -> void:
 	_cook_draw = {}
 	_crew_action.clear()
 	get_node("/root/Audio").sfx("click", 0.8)
-	get_node("/root/Subs").cue("[undo]")
+	get_node("/root/Subs").cue("[Undo click]")
 	UI.buzz(15)
 	_after_move()
 
@@ -2156,7 +2208,7 @@ func _draw_field(f: Control) -> void:
 	f.draw_string(font, Vector2(pad, y0 + 240 + rail_extra()), ("SWIPE %d–%d/%d" % [rail_off + 1, mini(rail_off + 4, k.tickets.size()), k.tickets.size()] if k.tickets.size() > 4 and not service_ended() else next_line(font, f.size.x - 20 - more_w)), HORIZONTAL_ALIGNMENT_LEFT, f.size.x - 20 - more_w, UI.font_size(18), ink)
 	# Explicit step and tap: a dark strip, scaled text and a separate target outline.
 	var cue := guide_cue()
-	if not cue.is_empty():
+	if not cue.is_empty() and (f.size.x >= 900 or burn_warning == null or burn_warning.text.is_empty()):
 		var box := Rect2(10, y0 + 270 + rail_extra(), f.size.x - 20, 28)
 		var fs := guide_font_size(font, box.size.x - 12)
 		f.draw_rect(box, Color.BLACK)
@@ -2519,7 +2571,7 @@ func game_over() -> void:
 	_house_reads("F", true)   # a lost night eases the next one a little
 	_after_move()   # the board behind the sheet shows the turn that lost it
 	get_node("/root/Audio").sfx("gameover")
-	get_node("/root/Subs").cue("[game over sting]")
+	get_node("/root/Subs").cue("[Dishes crash — game over]")
 	sheet_box = UI.sheet(self)
 	MenuArt.diner_sheet(sheet_box)
 	sheet_box.add_child(UI.label("GAME OVER", 40, UI.key("bad")))
