@@ -29,6 +29,12 @@ func _initialize() -> void:
 			print("FAIL three-service run")
 			quit(1)
 			return
+		var checkpoint: Dictionary = root.get_node("Save").read()
+		if int(checkpoint.get("level", 0)) != service + 1 or checkpoint.has("kitchen"):
+			print("FAIL completed service checkpoint")
+			quit(1)
+			return
+		print("PASS completed service saves next service %d" % (service + 1))
 		if service < 3:
 			var offers: Array = game.perk_offer(game.levelup)
 			game.next_service()
@@ -51,7 +57,7 @@ func _initialize() -> void:
 		game.end_turn()
 		await process_frame
 	await shot("deliberate_loss")
-	if not game.over or game.k.walked != game.lives_max:
+	if not game.over or game.k.walked != game.lives_max or root.get_node("Save").exists():
 		print("FAIL deliberate loss")
 		quit(1)
 		return

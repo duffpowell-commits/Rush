@@ -11,6 +11,7 @@ const Art = preload("res://scripts/menu_art.gd")
 const KEY_ART := "res://assets/art/title_key.jpg"
 
 var _ver_taps := 0
+var _discard_box: VBoxContainer
 
 
 func _ready() -> void:
@@ -66,7 +67,10 @@ func _build() -> void:
 	var save: Node = get_node("/root/Save")
 	if save.exists():
 		var d: Dictionary = save.read()
-		col.add_child(Art.primary(UI.button("CONTINUE: SERVICE %d" % int(d.get("level", 1)), func(): _play(true), 96)))
+		if not d.is_empty():
+			col.add_child(Art.primary(UI.button("CONTINUE: SERVICE %d" % int(d.get("level", 1)), func(): _play(true), 96)))
+		else:
+			col.add_child(UI.label("SAVED NIGHT UNREADABLE", 20, UI.ink()))
 		col.add_child(UI.button("NEW GAME", func(): _play(false)))
 	else:
 		col.add_child(Art.primary(UI.button("NEW GAME", func(): _play(false), 96)))
@@ -94,8 +98,31 @@ func _build() -> void:
 
 
 func _play(resume: bool) -> void:
-	if not resume:
-		get_node("/root/Save").clear()
+	var save: Node = get_node("/root/Save")
+	if get_node("/root/Loader").busy():
+		return
+	if not resume and save.exists():
+		if is_instance_valid(_discard_box):
+			return
+		_discard_box = UI.sheet(self)
+		Art.diner_sheet(_discard_box)
+		_discard_box.add_child(UI.label("START A NEW NIGHT?", 28, UI.ink()))
+		var warning := UI.label("Your saved night will be lost. Continue keeps your progress.", 22, UI.ink())
+		warning.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_discard_box.add_child(warning)
+		_discard_box.add_child(Art.primary(UI.button("KEEP NIGHT", func(): UI.close_sheet(_discard_box))))
+		_discard_box.add_child(UI.button("DISCARD & NEW GAME", _discard_and_play))
+		return
+	if resume and save.read().is_empty():
+		_build()
+		return
+	get_node("/root/Loader").go("res://scenes/game.tscn")
+
+
+func _discard_and_play() -> void:
+	if get_node("/root/Loader").busy():
+		return
+	get_node("/root/Save").clear()
 	get_node("/root/Loader").go("res://scenes/game.tscn")
 
 
