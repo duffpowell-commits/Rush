@@ -1379,6 +1379,14 @@ func _polish_checks(game: Node) -> void:
 	kk.crew[0].stress = 0
 	_check(game.urgent_tid() == 995 and game.waiting_at(0) == 2 and not game.manned(0) and game.manned(1) and brk_btn == "MO: ON BREAK",
 		"URGENT PASS (T55 tagged URGENT, GRILL: %d WAITING with nobody there, break button '%s')" % [game.waiting_at(0), brk_btn])
+	# Occupied pan does not silently swallow duplicate orders.
+	kk.tickets = [{"id": 996, "table": 56, "items": [{"dish": "BURGER", "state": "cooking"}], "time": 8, "big": false}, {"id": 997, "table": 57, "items": [{"dish": "BURGER", "state": "wait"}], "time": 8, "big": false}]
+	kk.pans[0] = {"tid": 996, "dish": "BURGER", "left": 2, "sat": 0, "rushed": false, "by": 0}
+	game._after_move()
+	await _frames(3)
+	await _shot("occupied_queue")
+	_check(game.occupied_status(0) == "1 QUEUED (1 SAME)", "QUEUE LABEL PASS (occupied pan, one duplicate queued)")
+	kk.pans[0] = {}
 	# 8.5 plan #2: HEAT WAVE shows on the stress preview before END TURN; a spent cook goes grey, DONE.
 	kk.event = "heat"
 	kk.turn = 1

@@ -1,3 +1,7 @@
+# Nov 29 — build 120 usability follow-up
+
+Owner feedback: Blitzo 7/10, up from 6, two A+ services with zero walked. Keep mechanics and v9 saves unchanged. The final tutorial considers every eligible runner, automatically selecting on a new pass opportunity while preserving intentional selection thereafter. Do not promise a specific table for RUN: the kitchen chooses the plate. Cook portrait placement uses a shared line allocation and real visual hit coordinates; labels state actual station. Occupied pan status explains the queue and duplicate counts while preserving the timer and burn warning. CI adds the native touch and three-service fixtures; human device testing and exact remote head CI remain distinct gates. No publication or merge of this preview.
+
 # Decisions log (catch-up file for Claude, Grok and any agent)
 
 ## 2026-11-28 — Guided service, explicit rush and forecasts (owner landscape playtest)

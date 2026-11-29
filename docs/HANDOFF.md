@@ -1,3 +1,13 @@
+# Build 120 focused usability candidate (Nov 29)
+
+- Baseline: fetched `origin/main` = `4e0656253f2d88c90be2fe33dae529a50584e3e7` (build 120). Isolated branch `preview/build120-usability`; no merge or release.
+- Owner-reported playtest: Blitzo rated build 120 7/10 (previously 6), two A+ services, zero walked. This is feedback, not an automated measurement of this candidate.
+- Final guided step selects an eligible pass runner when that opportunity opens, names them and says RUN. An intentional portrait tap remains selected; the cue points back to the runner. If no runner is available, it finds a cook who can reach the pass before recommending END TURN.
+- Cook positions allocate room across the line; each nameplate includes its actual station, so all three at PASS are individually tappable even when their portraits extend left of the station. Sprites and hit testing use the same visual center. Separation is for settled positions; movement can temporarily cross.
+- Occupied pans show OCCUPIED or queued count and same-dish count, with separate lines at narrow widths. Cooking timers/burn warnings remain visible. No rule/balance/art/save/package/signing change; save format remains v9.
+- Verification commands: `tools/test.sh`; `tools/autoplay.sh`; `tests/mobile_touch.gd` at 360x640, 390x780 and 960x540; `tests/guidance_render.gd` at both portrait sizes; `tests/usability_play.gd -- --seed=42` on a rendered viewport. GitHub CI now runs the touch and three-service checks on PR heads. Evidence logs and screenshots are supplied separately; exact remote CI and fresh-eyes status must be verified on the PR before any future merge.
+- Local rendered 390x780 automated play seed 42 passed three consecutive services (A+ 3/3, A+ 5/5, A 9/9, zero walkouts), and separate idle loss at 3/3 walked. Seed 7 three services completed but separate loss assertion failed; retained in evidence. These are automated engine runs, not an owner device rating.
+
 # HANDOFF: pick up Rush from here (any coding AI)
 
 Plain log for whoever builds next: Claude, Grok, Codex or anyone else. Also read docs/DECISIONS.md
