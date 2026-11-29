@@ -60,6 +60,22 @@ jobs:
             grep -q '^GUIDANCE RENDER PASS$' "guidance-$size.log"
             ! grep -qE '^FAIL|SCRIPT ERROR' "guidance-$size.log"
           done
+      - name: Native touch and pass usability renders
+        run: |
+          set -euo pipefail
+          for size in 360x640 390x780 960x540; do
+            export XDG_DATA_HOME=$(mktemp -d)
+            timeout 120 xvfb-run -a -s "-screen 0 1080x1920x24" godot --path . --rendering-driver opengl3 --resolution "$size" --script tests/mobile_touch.gd -- --shots="$PWD/renders/touch/$size" 2>&1 | tee "touch-$size.log"
+            grep -q '^MOBILE TOUCH PASS' "touch-$size.log"
+            ! grep -qE '^FAIL|SCRIPT ERROR' "touch-$size.log"
+          done
+      - name: Three services and deliberate loss
+        run: |
+          set -euo pipefail
+          export XDG_DATA_HOME=$(mktemp -d)
+          timeout 120 xvfb-run -a -s "-screen 0 1080x1920x24" godot --path . --rendering-driver opengl3 --resolution 390x780 --script tests/usability_play.gd -- --shots="$PWD/renders/services" 2>&1 | tee services.log
+          grep -q '^THREE SERVICES AND DELIBERATE LOSS PASS' services.log
+          ! grep -qE '^FAIL|SCRIPT ERROR' services.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:

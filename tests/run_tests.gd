@@ -1439,3 +1439,51 @@ func test_guide_tracks_ticket_station_and_ended_state() -> void:
 	g.over = true
 	check(g.urgent_tid() == -1 and g.cooks_quitting().is_empty() and g.cooks_breaking().is_empty() and g.next_line(ThemeDB.fallback_font, 500) == "SERVICE ENDED", "ended service has no forecasts")
 	g.free()
+
+
+func test_final_guide_selects_runner() -> void:
+	var g = load("res://scripts/game.gd").new()
+	var k := Kitchen.new()
+	k.start(1)
+	g.k = k
+	k.fire(0)
+	k.end_turn()
+	k.end_turn()
+	k.plate(0)
+	k.move(1, Kitchen.PASS_IX)
+	g.sel = 0
+	g._sync_guide_actor()
+	check(g.sel == 1 and g.guide_target() == "ACT" and g.guide_cue().contains("RUN"), "another eligible runner prevents END TURN")
+	check(g.guide_cue().contains(k.crew[1].name), "cue names eligible runner")
+	g.sel = 0
+	g._sync_guide_actor()
+	check(g.sel == 0 and g.guide_target() == "COOK", "manual selection stays selected during guidance")
+	k.crew[1].ap = 0
+	k.crew[0].ap = 0
+	g._sync_guide_actor()
+	check(g.guide_target() == "END" and g._guided_actor_key.is_empty(), "spent line genuinely needs END TURN and clears cue latch")
+	k.crew[1].ap = 1
+	g._sync_guide_actor()
+	check(g.sel == 1 and g.guide_target() == "ACT", "new RUN opportunity selects runner again")
+	g.free()
+
+
+func test_occupied_queue_and_expired_forecasts() -> void:
+	var g = load("res://scripts/game.gd").new()
+	var k := Kitchen.new()
+	k.start(1)
+	g.k = k
+	k.fire(0)
+	check(g.occupied_status(0) == "OCCUPIED", "occupied pan without queue")
+	k.tickets.append({"id": 992, "table": 12, "time": 1, "items": [{"dish": k.pans[0].dish, "state": "wait"}]})
+	check(g.occupied_status(0) == "1 QUEUED (1 SAME)", "same dish queued behind occupied pan")
+	k.walked = k.walk_limit - 1
+	for t in k.tickets:
+		t.time = 1
+	k.end_turn()
+	check(k.walked == k.walk_limit, "simultaneous expiries cannot exceed walked cap")
+	g.over = true
+	for c in k.crew.size():
+		check(g.stress_after(c) == k.crew[c].stress, "expired forecast equals actual stress")
+	check(g.cooks_quitting().is_empty() and g.cooks_breaking().is_empty(), "expired forecast has no quit/break warnings")
+	g.free()

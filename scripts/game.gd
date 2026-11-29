@@ -306,6 +306,12 @@ func _refresh_hud() -> void:
 		pick_tid = 0   # served or walked: back to most urgent
 	if pick_tid == 0 or (pick_ix >= 0 and k.ticket(pick_tid).items[pick_ix].state != "wait"):
 		pick_ix = -1   # the picked dish went on: the table stays picked
+	_sync_guide_actor()
+	if not guide_cue().is_empty():
+		for ch in get_children():
+			if ch.name.begins_with("Coach_"):
+				ch.hide()
+				ch.queue_free() # The explicit checklist owns this band, including after a restored run.
 	var a := k.action_here(sel, false)
 	end_btn.text = "END TURN"
 	var quits := cooks_quitting()
@@ -436,6 +442,7 @@ func _house_reads(g: String, lost: bool = false) -> String:
 
 
 func _new_service() -> void:
+	_guided_actor_key = ""
 	_cancel_gesture()
 	_crew_action.clear()
 	_cook_draw = {}   # a new service starts with everyone at their spot, not sliding from last service's
@@ -1269,6 +1276,47 @@ func guide_order() -> Dictionary:
 	return {}
 
 
+## Prefer the selected runner, then any eligible cook already at the pass.
+func guide_runner() -> int:
+	var order := guide_order()
+	if order.is_empty() or order.item.state != "carried":
+		return -1
+	if k.action_here(sel, false) == "RUN":
+		return sel
+	for c in k.crew.size():
+		if k.action_here(c, false) == "RUN":
+			return c
+	return -1
+
+
+## If nobody can RUN yet, find a cook who can actually reach the pass this turn.
+func guide_pass_actor() -> int:
+	var order := guide_order()
+	if order.is_empty() or order.item.state != "carried":
+		return -1
+	var runner := guide_runner()
+	if runner >= 0:
+		return runner
+	if _can_walk(sel, Kitchen.PASS_IX):
+		return sel
+	for c in k.crew.size():
+		if _can_walk(c, Kitchen.PASS_IX):
+			return c
+	return -1
+
+
+# Auto-select at a new final-step opportunity, not on every refresh/manual tap.
+var _guided_actor_key := ""
+
+func _sync_guide_actor() -> void:
+	var order := guide_order()
+	var actor := guide_pass_actor()
+	var key := "" if actor < 0 else "%d:%s" % [order.ticket.id, "RUN" if guide_runner() >= 0 else "WALK"]
+	if not key.is_empty() and key != _guided_actor_key:
+		sel = actor
+	_guided_actor_key = key
+
+
 func guide_step() -> int:
 	var order := guide_order()
 	if order.is_empty():
@@ -1276,7 +1324,7 @@ func guide_step() -> int:
 	match order.item.state:
 		"wait": return 0
 		"cooking": return 1
-		"carried": return 3 if k.crew[sel].at == Kitchen.PASS_IX else 2
+		"carried": return 3 if guide_runner() >= 0 or (guide_pass_actor() < 0 and k.crew[sel].at == Kitchen.PASS_IX) else 2
 	return 4
 
 
@@ -1285,6 +1333,10 @@ func guide_target() -> String:
 	if order.is_empty():
 		return ""
 	var step := guide_step()
+	if guide_runner() >= 0:
+		return "ACT" if guide_runner() == sel else "COOK"
+	if step == 2 and guide_pass_actor() >= 0:
+		return "PASS" if guide_pass_actor() == sel else "COOK"
 	var st: int = order.station if step < 2 else Kitchen.PASS_IX
 	if step == 1 and dish_turns(order.ticket, order.item) > 0:
 		return "END"
@@ -1303,6 +1355,11 @@ func guide_cue() -> String:
 	var step := guide_step()
 	var target := guide_target()
 	var verb: String = ["FIRE", "PLATE", "WALK TO PASS", "RUN"][step]
+	var runner := guide_runner()
+	if runner >= 0:
+		return ("4/4 %s: TAP RUN" if runner == sel else "4/4 TAP %s, THEN RUN") % k.crew[runner].name
+	if target == "COOK":
+		return "3/4 TAP %s, THEN PASS" % k.crew[guide_pass_actor()].name
 	var tap := k.action_here(sel, false) if target == "ACT" else ("END TURN" if target == "END" else target)
 	return "%d/4 %s T%d: TAP %s" % [step + 1, verb, order.ticket.table, tap]
 
@@ -1536,20 +1593,23 @@ func station_hit(i: int) -> Rect2:
 
 func cook_pos(c: int) -> Vector2:
 	var r := station_rect(k.crew[c].at)
-	var same := 0
-	var idx := 0
+	if k.crew[c].out:
+		return Vector2(r.get_center().x, r.end.y + 60.0)
+	# Allocate space for the entire line, not just cooks sharing a station.
+	# The face, AP badge, plate and hit box all fit within the spacing.
+	var active: Array[int] = []
 	for i in k.crew.size():
-		if k.crew[i].at == k.crew[c].at and not k.crew[i].out:
-			if i == c:
-				idx = same
-			same += 1
-	var step := COOK_R * 2.0 + UI.GAP          # a full touch target apart
-	var half := (same - 1) / 2.0 * step
-	var off := 0.0 if same <= 1 else idx * step - half
-	# Keep the pair on screen at the end stations: clamp the pair's centre, not each cook.
-	var edge := COOK_R + 8.0 + half
-	var cx := clampf(r.get_center().x, edge, field.size.x - edge)
-	return Vector2(cx + off, r.end.y + 60.0)
+		if not k.crew[i].out:
+			active.append(i)
+	active.sort_custom(func(a, b): return k.crew[a].at < k.crew[b].at or (k.crew[a].at == k.crew[b].at and a < b))
+	var gap := minf(124.0, (field.size.x - 112.0) / maxf(1.0, active.size() - 1))
+	var positions: Array[float] = []
+	for i in active.size():
+		var x := station_rect(k.crew[active[i]].at).get_center().x
+		positions.append(maxf(x, 56.0 if i == 0 else positions[i - 1] + gap))
+	for i in range(active.size() - 1, -1, -1):
+		positions[i] = minf(positions[i], field.size.x - 56.0 if i == active.size() - 1 else positions[i + 1] - gap)
+	return Vector2(positions[active.find(c)], r.end.y + 60.0)
 
 
 const COOK_R := 36.0         # 72 wide: the touch rule
@@ -1979,6 +2039,20 @@ func waiting_at(i: int) -> int:
 
 
 ## Somebody working stands at station i (a station with work and nobody there goes red: N WAITING).
+func occupied_status(i: int) -> String:
+	if i >= k.pans.size() or k.pans[i].is_empty():
+		return ""
+	var count := 0
+	var duplicates := 0
+	for t in k.tickets:
+		for it in t.items:
+			if it.state == "wait" and not it.has("needs") and Kitchen.DISHES[it.dish].st == i:
+				count += 1
+				if it.dish == k.pans[i].dish:
+					duplicates += 1
+	return "%d QUEUED (%d SAME)" % [count, duplicates] if duplicates > 0 else ("%d QUEUED" % count if count > 0 else "OCCUPIED")
+
+
 func manned(i: int) -> bool:
 	return k.crew.any(func(cr): return not cr.out and cr.at == i)
 
@@ -2149,6 +2223,17 @@ func _draw_field(f: Control) -> void:
 					break
 			f.draw_string(font, r.position + Vector2(0, r.size.y - 16), lbl,
 				HORIZONTAL_ALIGNMENT_CENTER, r.size.x, UI.font_size(fs), UI.key(tone))
+			var status := occupied_status(i)
+			var lines := status.split(" (")
+			if lines.size() > 1:
+				lines[1] = lines[1].trim_suffix(")")
+			var status_box := Rect2(r.position.x + 3, r.position.y + 37, r.size.x - 6, 19.0 * lines.size())
+			f.draw_rect(status_box, Color(0.03, 0.04, 0.06, 0.94))
+			for line in lines.size():
+				var status_fs := mini(UI.font_size(15), 17)
+				while status_fs > 10 and font.get_string_size(lines[line], HORIZONTAL_ALIGNMENT_LEFT, -1, status_fs).x > status_box.size.x - 4:
+					status_fs -= 1
+				f.draw_string(font, status_box.position + Vector2(0, 15 + 19 * line), lines[line], HORIZONTAL_ALIGNMENT_CENTER, status_box.size.x, status_fs, ink)
 		elif i < k.pans.size():
 			var waiting := waiting_at(i)
 			if waiting > 0 and not manned(i):   # 8.5 plan #3: dishes waiting and no cook here: red, and the frame throbs
@@ -2208,7 +2293,7 @@ func _draw_field(f: Control) -> void:
 			f.draw_string(font, pos + Vector2(-COOK_R - 20, -2), cr.name, HORIZONTAL_ALIGNMENT_CENTER, COOK_R * 2 + 40, UI.font_size(15), UI.DIM)
 			f.draw_string(font, pos + Vector2(-COOK_R - 20, 16), "QUIT", HORIZONTAL_ALIGNMENT_CENTER, COOK_R * 2 + 40, UI.font_size(15), UI.key("bad"))
 			continue
-		if c == sel:
+		if c == sel or (guide_target() == "COOK" and c == guide_pass_actor()):
 			f.draw_arc(pos, COOK_R + 7.0, 0.0, TAU, 48, UI.ACCENT, 4.0)
 			f.draw_rect(Rect2(pos - Vector2(39, 54), Vector2(78, 104)), UI.ACCENT, false, 2.0)
 		var near_cap: bool = cr.stress >= k.stress_cap - 2   # 8.5 plan #3: the face itself warns, not just the meter
@@ -2223,12 +2308,16 @@ func _draw_field(f: Control) -> void:
 			f.draw_texture_rect_region(tex, Rect2(pos - Vector2(37, 54), Vector2(74, 102)), Rect2(frame * 128, row * 176, 128, 176), Color(0.65, 0.65, 0.65) if spent else Color.WHITE)
 		elif ART_COOKS.has(cr.name):
 			_draw_fit(f, ART_COOKS[cr.name], Rect2(pos - Vector2(36, 36), Vector2(72, 72)))
-		var np := Rect2(pos.x - 28, pos.y + COOK_R + 10, 56, 22)
+		var np := Rect2(pos.x - 55, pos.y + COOK_R + 10, 110, 22)
 		if near_cap:
 			f.draw_rect(np, UI.key("bad"))
 		else:
 			_plate(f, np)
-		f.draw_string(font, np.position + Vector2(0, 17), "%s L%d" % [cr.name, (cr.perks as Array).size() + 1], HORIZONTAL_ALIGNMENT_CENTER, np.size.x, UI.font_size(12), UI.BG if near_cap else ink)
+		var name_label := "%s L%d / %s" % [cr.name, (cr.perks as Array).size() + 1, Kitchen.STATIONS[cr.at]]
+		var name_fs := UI.font_size(12)
+		while name_fs > 10 and font.get_string_size(name_label, HORIZONTAL_ALIGNMENT_LEFT, -1, name_fs).x > np.size.x - 4:
+			name_fs -= 1
+		f.draw_string(font, np.position + Vector2(0, 17), name_label, HORIZONTAL_ALIGNMENT_CENTER, np.size.x, name_fs, UI.BG if near_cap else ink)
 		if near_cap:   # a red ring round the face, thick: shape as well as colour
 			f.draw_arc(pos, COOK_R + 2.0, 0.0, TAU, 40, UI.key("bad"), 5.0)
 		if spent:

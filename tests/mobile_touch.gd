@@ -52,6 +52,48 @@ func _initialize() -> void:
 		await touch(p, p)
 		check(game.sel == c, "edge sprite selects exact cook")
 	await shot("three_cooks_huge")
+	for c in game.k.crew.size():
+		game.k.crew[c].at = game.Kitchen.PASS_IX
+	game._cook_draw.clear()
+	game._after_move()
+	await frames(5)
+	for c in game.k.crew.size():
+		var p: Vector2 = game.cook_visual_pos(c)
+		await touch(p, p)
+		check(game.sel == c, "pass touch selects exact cook %d" % c)
+		for o in range(c + 1, game.k.crew.size()):
+			check(absf(p.x - game.cook_visual_pos(o).x) >= 86.0, "pass touch bounds separated")
+	await shot("three_pass_huge")
+	game.k.start(1, 7)
+	game.level = 1
+	game.k.fire(0)
+	game.k.end_turn()
+	game.k.end_turn()
+	game.k.plate(0)
+	game.k.move(1, game.Kitchen.PASS_IX)
+	game.sel = 0
+	game._cook_draw.clear()
+	game._after_move()
+	await frames(4)
+	check(game.sel == 1 and not game.act_btn.disabled and game.act_btn.text.contains("RUN"), "final cue selects eligible runner and enables RUN")
+	for child in game.get_children():
+		if child.name.begins_with("Coach_"):
+			check(not child.visible, "legacy coach cannot obscure guided RUN")
+	await shot("tutorial_run")
+	var other: Vector2 = game.cook_visual_pos(0)
+	await touch(other, other)
+	check(game.sel == 0 and game.guide_cue().contains("THEN RUN"), "manual cook selection remains meaningful during final cue")
+	game.k.start(3, 7)
+	game.level = 3
+	game.k.tickets = [{"id": 990, "table": 10, "time": 8, "big": false, "items": [{"dish": "BURGER", "state": "wait"}]}, {"id": 991, "table": 11, "time": 8, "big": false, "items": [{"dish": "BURGER", "state": "wait"}]}]
+	game.k.crew[0].at = 0
+	game.sel = 0
+	game.k.fire(0)
+	game._cook_draw.clear()
+	game._after_move()
+	await frames(4)
+	check(game.occupied_status(0) == "1 QUEUED (1 SAME)", "occupied station identifies queued duplicate")
+	await shot("occupied_queue_huge")
 	print("MOBILE TOUCH PASS %s" % str(root.size) if failures == 0 else "MOBILE TOUCH FAIL %d" % failures)
 	quit(0 if failures == 0 else 1)
 
