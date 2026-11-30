@@ -976,6 +976,8 @@ func _ticket_from(t: Dictionary) -> Dictionary:
 			item["prepped"] = true
 		items.append(item)
 	var out := {"id": int(t.id), "table": int(t.table), "items": items, "time": int(t.time), "big": bool(t.big)}
+	if t.has("t0"):
+		out["t0"] = int(t.t0)  # existing saved starting clock used for grade speed
 	for key in ["vip", "critic"]:
 		if t.get(key, false):
 			out[key] = true

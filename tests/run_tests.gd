@@ -482,6 +482,29 @@ func test_kitchen_save_resumes_same_service() -> void:
 		"plays out identically (served %d/%d, walked %d/%d)" % [a.served, b.served, a.walked, b.walked])
 
 
+## Ticket starting clocks already exist in v9 saves. Losing t0 changes speed points after Continue.
+func test_ticket_start_clock_survives_reload() -> void:
+	var first := Kitchen.new()
+	first.start(1, 0)
+	first.tickets[0].t0 = 15
+	first.incoming[0].ticket.t0 = 14
+	first.end_turn()
+	var old: Dictionary = JSON.parse_string(JSON.stringify(first.to_dict()))
+	var resumed := Kitchen.new()
+	check(resumed.from_dict(old), "loads active and incoming tickets")
+	check(JSON.parse_string(JSON.stringify(resumed.to_dict())) == old, "active/incoming ticket clocks round-trip exactly")
+	for k in [first, resumed]:
+		var t: Dictionary = k.tickets[0]
+		t.items[0].state = "carried"
+		k.window.append({"tid": t.id, "dish": t.items[0].dish})
+		k.crew[0].at = Kitchen.PASS_IX
+		check(k.run(0), "run same dish after reload")
+	check(is_equal_approx(first.speed, resumed.speed), "same saved order earns the same speed points after Continue")
+	# Legacy saved tickets need no new field: their previous fallback is still used.
+	old.tickets[0].erase("t0")
+	check(resumed.from_dict(old) and not resumed.tickets[0].has("t0"), "legacy missing clock keeps fallback")
+
+
 ## END TURN's quit warning predicts exactly who Kitchen.end_turn walks out, on random states.
 func test_quit_warning_matches_end_turn() -> void:
 	var g = load("res://scripts/game.gd").new()

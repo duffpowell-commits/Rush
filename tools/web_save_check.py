@@ -147,8 +147,11 @@ if __name__ == "__main__":
         find(page, r'^RESUME$')
         resumed = save_matching(page, lambda s: s.get('_saved_at', 0) > old['_saved_at'] and
                                 s.get('kitchen', {}).get('turn') == old['kitchen']['turn'])
-        assert resumed['kitchen'] == old['kitchen'], 'active kitchen changed after Continue'
         shot(page, 'continued_active_turn')
+        differences = {k: (old['kitchen'].get(k), resumed['kitchen'].get(k))
+                       for k in old['kitchen'].keys() | resumed['kitchen'].keys()
+                       if old['kitchen'].get(k) != resumed['kitchen'].get(k)}
+        assert not differences, f'active kitchen changed after Continue: {differences}'
         find(page, r'^QUIT TO TITLE$', tap=True)
         find(page, r'^NEW GAME$', tap=True)
         find(page, r'^DISCARD.*NEW GAME$', tap=True)

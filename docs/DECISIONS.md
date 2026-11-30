@@ -1,6 +1,6 @@
 # Nov 30 — Build 126 web-review follow-up
 
-Keep all of PR #54. Explicit moving destination, separated animated crew hit lanes, manual selection precedence, retained tutorial dish identity and RUN priority, inline shop welcome. Matched six seeds and 18 services against build 124: same next-service counts and results, so no balancing changes. Preserve art, price, save v9 and signing. Real browser persistence validation is a PR-only CI test against the export, not equivalent to native launch checks. Draft only; no merge or publication.
+Keep all of PR #54. Explicit moving destination, separated animated crew hit lanes, manual selection precedence, retained tutorial dish identity and RUN priority, inline shop welcome. Matched six seeds and 18 services against build 124: same next-service counts and results, so no balancing changes. Preserve art, price, save v9 and signing. Real browser persistence validation is a PR-only CI test against the export, not equivalent to native launch checks. Build 127 found loss of saved ticket starting clocks on Continue; preserve existing t0 on read to keep the same speed score after reload, without changing v9 schema or formulas. Draft only; no merge or publication.
 
 # Nov 29 — Build 125 presentation and tap follow-up
 
