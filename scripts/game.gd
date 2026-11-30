@@ -1612,6 +1612,16 @@ func cook_pos(c: int) -> Vector2:
 	return Vector2(positions[active.find(c)], r.end.y + 60.0)
 
 
+## Connect actual membership to the animated portrait, not the column it happens to occupy.
+## A shared horizontal branch makes multiple cooks at PASS read as one group.
+func cook_station_link(c: int) -> PackedVector2Array:
+	var r := station_rect(k.crew[c].at)
+	var pos := cook_visual_pos(c)
+	var joint := r.end.y + 5.0
+	return PackedVector2Array([Vector2(r.get_center().x, r.end.y - 5.0),
+		Vector2(r.get_center().x, joint), Vector2(pos.x, joint), Vector2(pos.x, pos.y - 40.0)])
+
+
 const COOK_R := 36.0         # 72 wide: the touch rule
 
 
@@ -2281,6 +2291,14 @@ func _draw_field(f: Control) -> void:
 			f.draw_rect(chip, tone_c, false, 2.0)
 			f.draw_string(font, chip.position + Vector2(0, 15), nm, HORIZONTAL_ALIGNMENT_CENTER, chip.size.x, UI.font_size(13), ink)
 			f.draw_string(font, chip.position + Vector2(0, 31), wl, HORIZONTAL_ALIGNMENT_CENTER, chip.size.x, UI.font_size(13), tone_c)
+	# Membership is visible even while walking and when settled portraits spill left of PASS.
+	# Draw all branches behind portraits; a light stroke with dark outline is not colour-dependent.
+	for c in k.crew.size():
+		if not k.crew[c].out:
+			var link := cook_station_link(c)
+			f.draw_polyline(link, Color.BLACK, 8.0, true)
+			f.draw_polyline(link, UI.ink(), 4.0, true)
+			f.draw_circle(link[0], 5.0, UI.ink())
 	# --- crew
 	for c in k.crew.size():
 		var cr: Dictionary = k.crew[c]

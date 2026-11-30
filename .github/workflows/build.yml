@@ -69,6 +69,15 @@ jobs:
             grep -q '^MOBILE TOUCH PASS' "touch-$size.log"
             ! grep -qE '^FAIL|SCRIPT ERROR' "touch-$size.log"
           done
+      - name: Saved night launch and title confirmation
+        run: |
+          set -euo pipefail
+          for size in 360x640 390x780 960x540; do
+            export XDG_DATA_HOME=$(mktemp -d)
+            timeout 120 xvfb-run -a -s "-screen 0 1080x1920x24" godot --path . --rendering-driver opengl3 --resolution "$size" --script tests/launch_save.gd -- --shots="$PWD/renders/launch/$size" 2>&1 | tee "launch-$size.log"
+            grep -q '^LAUNCH SAVE PASS$' "launch-$size.log"
+            ! grep -qE '^FAIL|SCRIPT ERROR' "launch-$size.log"
+          done
       - name: Three services and deliberate loss
         run: |
           set -euo pipefail
@@ -80,7 +89,9 @@ jobs:
         if: always()
         with:
           name: renders
-          path: renders
+          path: |
+            renders
+            *.log
       - name: Gameplay clip to the "dev" release (main only)
         # renders/gameplay.mp4 = 10 s of real play recorded by the bot; watch it without installing.
         if: github.ref == 'refs/heads/main'
