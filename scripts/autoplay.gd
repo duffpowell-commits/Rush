@@ -676,6 +676,7 @@ func _run() -> void:
 	game.gone = []
 	game._new_service()
 	_check(gone_ok and game.k.crew.size() == 2, "GONE PASS (MO walked out: the next service is DEV alone, saved; cleared, both back)")
+	await _cross_prep_checks(game)
 	get_node("/root/Save").clear()
 	game.over = true   # leave without a checkpoint, so the title has no CONTINUE
 	game.quit_to_title()
@@ -1583,6 +1584,146 @@ func _check(ok: bool, line: String) -> void:
 func _fail(step: String) -> void:
 	print("AUTOPLAY FAIL " + step)
 	get_tree().quit(1)
+
+
+## Build 130 (Blitzo saw no cross-prep S4-S8; AGENTS.md: every feature gets an autoplay PASS line).
+## A natural service-4 deal that rolled CROSS PREP (seeds scanned, event never assigned), then real
+## taps: the live guidance names the order, PREP happens at the ingredient station through touch, and
+## FIRE follows at the dish's station. AP spent equals the walks plus one paid job each, no more.
+func _cross_prep_checks(game: Node) -> void:
+	var kk: Object = null
+	var seed_used := -1
+	game.level = 4
+	for s in range(1, 400):
+		game.rng.seed = s
+		game._new_service()
+		if game.k.event == "prep":
+			kk = game.k
+			seed_used = s
+			break
+	if kk == null:
+		_check(false, "CROSS PREP GUIDANCE PASS (no natural prep roll found in 400 seeds)")
+		return
+	game.between = false
+	game.over = false
+	game.paused = false
+	game.sel = 0
+	game.pick_tid = 0
+	game.pick_ix = -1
+	game._after_move()
+	await _frames(3)
+	for guard in 3:   # a card left from the last section (NEW STATION / TONIGHT) is closed the way a player would
+		if _find("HEARD!") == null:
+			break
+		await _click("HEARD!")
+		await _frames(3)
+	var turns := 0
+	while game.cross_prep_cue().is_empty() and turns < 12:   # real END TURN taps until a marked order lands
+		await _click_node(game.end_btn)
+		await _frames(2)
+		turns += 1
+	var order: Dictionary = game.cross_prep_order()
+	if order.is_empty():
+		_check(false, "CROSS PREP GUIDANCE PASS (seed %d: no marked order on the rail after %d turns)" % [seed_used, turns])
+		return
+	var src: int = int(order.item.needs)
+	var dest: int = Kitchen.DISHES[order.item.dish].st
+	var cue: String = game.cross_prep_cue()
+	await _frames(3)
+	await _shot("cross_prep_live")
+	var coach_hidden := true
+	for ch in game.get_children():
+		if ch.name.begins_with("Coach_") and ch.visible and not ch.is_queued_for_deletion():
+			coach_hidden = false
+	var guide_ok: bool = cue.contains("T%d" % order.t.table) and cue.contains(order.item.dish) and cue.contains("PREP " + Kitchen.STATIONS[src]) \
+		and cue.contains("FIRE " + Kitchen.STATIONS[dest]) and coach_hidden and not cue.contains("\u2192")
+	_check(guide_ok, "CROSS PREP GUIDANCE PASS (natural S4 roll, seed %d, turn %d: '%s')" % [seed_used, kk.turn, cue])
+	# Touch: pick a cook who can reach the ingredient station, walk there, PREP, then FIRE at the dish's station.
+	var c := -1
+	for attempt in 2:
+		for i in kk.crew.size():
+			if not kk.crew[i].out and kk.crew[i].ap >= (kk.move_cost(i, src) if kk.crew[i].at != src else 0) + 2:
+				c = i
+				break
+		if c >= 0:
+			break
+		await _click_node(game.end_btn)   # nobody has the moves this turn: the real END TURN refills them
+		await _frames(3)
+	if c < 0 or game.cross_prep_order().is_empty():
+		_check(false, "CROSS PREP TOUCH PASS (no cook could reach %s)" % Kitchen.STATIONS[src])
+		game.between = true
+		return
+	var ap0: int = kk.crew[c].ap
+	var walk1: int = kk.move_cost(c, src) if kk.crew[c].at != src else 0
+	await _touch_tap(game.field.get_global_transform() * game.cook_visual_pos(c))
+	var picked: bool = game.sel == c
+	if kk.crew[c].at != src:
+		await _touch_tap(game.field.get_global_transform() * game.station_rect(src).get_center())
+	await _frames(20)   # let the walk animation settle before reading the button
+	var at_src: bool = kk.crew[c].at == src and kk.crew[c].ap == ap0 - walk1
+	var fire_first := 0
+	var first_cue: String = game.cross_prep_cue()
+	await _frames(2)
+	if kk.action_here(c, false) == "FIRE":   # this station's own dish is as urgent: it fires first, the cue says so
+		fire_first = 1 if first_cue.contains("FIRES FIRST, THEN PREP") else -100
+		await _click_node(game.act_btn)
+		await _frames(3)
+	var prep_label: String = game.act_btn.text
+	var prep_paid: bool = not kk.is_free(c, "PREP")
+	var before_bad: Dictionary = kk.to_dict()
+	await _touch_tap(game.field.get_global_transform() * game.station_rect(src).get_center())   # own station: feedback, no action
+	var own_safe: bool = kk.to_dict() == before_bad
+	await _click_node(game.act_btn)
+	await _frames(3)
+	var prepped_item: Dictionary = {}
+	var tk: Dictionary = kk.ticket(order.t.id)
+	for it in tk.get("items", []):
+		if it.dish == order.item.dish and it.get("prepped", false):
+			prepped_item = it
+	var prepped_cue: String = game.cross_prep_cue()
+	await _shot("cross_prep_prepped")
+	var spent1: int = ap0 - kk.crew[c].ap
+	var want1: int = walk1 + maxi(fire_first, 0) + (1 if prep_paid else 0)
+	var next_turn := false
+	if kk.crew[c].at != dest and kk.crew[c].ap < kk.move_cost(c, dest) + 1:
+		await _click_node(game.end_btn)   # out of moves: the real END TURN, then carry on (no AP handed out)
+		await _frames(3)
+		next_turn = true
+	await _frames(20)   # the END TURN shuffle settles before the portrait is tapped
+	var ap1: int = kk.crew[c].ap
+	var at1: int = kk.crew[c].at
+	var walk2: int = kk.move_cost(c, dest) if kk.crew[c].at != dest else 0
+	await _touch_tap(game.field.get_global_transform() * game.cook_visual_pos(c))
+	var face_only: bool = game.sel == c and kk.crew[c].at == at1 and kk.crew[c].ap == ap1   # a portrait tap selects, never walks
+	if kk.crew[c].at != dest:
+		await _touch_tap(game.field.get_global_transform() * game.station_rect(dest).get_center())
+	await _frames(20)
+	var fired := false
+	if kk.action_here(c, false) == "FIRE":
+		game.pick_tid = order.t.id
+		await _click_node(game.act_btn)
+		await _frames(3)
+		fired = kk.pans[dest].get("tid", 0) == order.t.id or (kk.pans[dest].get("more", []) as Array).has(order.t.id)
+	var spent2: int = ap1 - kk.crew[c].ap
+	_check(picked and at_src and fire_first >= 0 and prep_label.contains("PREP") and own_safe and not prepped_item.is_empty()
+		and prepped_cue.contains("PREPPED") and prepped_cue.contains("FIRE " + Kitchen.STATIONS[dest]) and fired and face_only and spent1 == want1 and spent2 == walk2 + 1,
+		"CROSS PREP TOUCH PASS (%s tapped, walked to %s,%s '%s', own-station tap spent nothing, %sFIRE at %s; AP %d = %d walk + jobs, then %d = %d walk + FIRE)" % [
+			kk.crew[c].name, Kitchen.STATIONS[src], (" cue '%s' then FIRE," % first_cue) if fire_first > 0 else "", prep_label.replace("\n", " "),
+			"END TURN, " if next_turn else "", Kitchen.STATIONS[dest], spent1, walk1, spent2, walk2])
+	game.between = true
+
+
+## A finger tap (touch down/up at one point) at a field-space point already in canvas coordinates.
+func _touch_tap(p: Vector2) -> void:
+	var tr := get_viewport().get_final_transform()
+	for down in [true, false]:
+		var e := InputEventScreenTouch.new()
+		e.index = 0
+		e.pressed = down
+		e.position = tr * p
+		Input.parse_input_event(e)
+		Input.flush_buffered_events()   # deliver now: the battery saver's low-power frames can hold the queue
+		await _frames(3)
 
 
 func _frames(n: int) -> void:

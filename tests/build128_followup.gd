@@ -46,7 +46,7 @@ func _initialize() -> void:
 	game.open_levelup()
 	var head = game.find_child("LevelUp", true, false)
 	check(head != null and head.text.contains("PERK") and not head.text.contains("LEVEL UP"), "perk reward heading does not claim level already increased")
-	check(game._lvl_box.get_child(1).text.contains("LV 1 → 2"), "perk reward shows current and earned level")
+	check(game._lvl_box.get_child(1).text.contains("LV 1 TO 2"), "perk reward shows current and earned level")
 	await create_timer(0.4).timeout
 	await shot("perk_reward")
 	print("BUILD128 FOLLOWUP PASS" if failures == 0 else "BUILD128 FOLLOWUP FAIL %d" % failures)

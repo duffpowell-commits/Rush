@@ -87,6 +87,26 @@ jobs:
           timeout 120 xvfb-run -a -s "-screen 0 1080x1920x24" godot --path . --rendering-driver opengl3 --resolution 390x780 --script tests/build128_followup.gd -- --shots="$PWD/renders/build128-followup" 2>&1 | tee followup.log
           grep -q '^BUILD128 FOLLOWUP PASS$' followup.log
           ! grep -qE '^FAIL|SCRIPT ERROR' followup.log
+      - name: Build 130 follow-up fixes (portrait and landscape)
+        run: |
+          set -euo pipefail
+          for size in 360x640 390x780 960x540; do
+            export XDG_DATA_HOME=$(mktemp -d)
+            timeout 120 xvfb-run -a -s "-screen 0 1080x1920x24" godot --path . --rendering-driver opengl3 --resolution "$size" --script tests/build130_followup.gd -- --shots="$PWD/renders/build130-followup/$size" 2>&1 | tee "followup130-$size.log"
+            grep -q '^BUILD130 FOLLOWUP PASS$' "followup130-$size.log"
+            ! grep -qE '^FAIL|SCRIPT ERROR' "followup130-$size.log"
+          done
+      - name: Natural twist schedule unchanged since build 128
+        run: |
+          set -euo pipefail
+          XDG_DATA_HOME=$(mktemp -d) godot --headless --path . --script tools/event_schedule.gd -- --seeds=5000 2>&1 | tee schedule.log
+          grep -q '^SCHEDULE DIGEST e6d09d9b0a1ecf0f3091a2f7fef71405578ba9a89dae63f629bfdd719612e66c$' schedule.log
+      - name: Natural eight-service campaigns, matched seeds
+        run: |
+          set -euo pipefail
+          export XDG_DATA_HOME=$(mktemp -d)
+          timeout 600 xvfb-run -a -s "-screen 0 1080x1920x24" godot --path . --rendering-driver opengl3 --resolution 390x780 --script tests/natural_campaign.gd -- --seeds=$(seq -s, 1 40) 2>&1 | tee campaign.log
+          grep '^CAMPAIGN' campaign.log | diff -u docs/benchmarks/build130-campaign.txt -
       - name: Four services with input handlers and real shop upgrades
         run: |
           set -euo pipefail

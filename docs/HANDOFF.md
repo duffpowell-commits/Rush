@@ -1,3 +1,11 @@
+# Nov 30 — Build 130 follow-up (draft, PR from exact build 130 head)
+
+- Base: PR #56 head `6655d3afa55ad81aebacab31ad5cac4b1b327da8` (fetched from GitHub, not a reconstruction). Branch `ccr-b1ddf918-7ac7bj`. Blitzo: 8.5/10, S5 B 12/12, S6 A+ 13/13, S7 A 16/16, no cross-prep S4 to part of S8.
+- Cause: randomized. 1-in-7 twist roll per service from S4; no cross-prep S4-S7 is 54%. Build 128 = 130 = this branch on 5,000-seed schedule digest and 40 matched continuous S1-S8 campaigns (17 reach S8, 9 of them never see it; it showed with guidance in all 16 services it rolled). [Report](benchmarks/build130-event-schedule.md). No schedule or balance change.
+- Fixed (presentation only): stale TAP TICKET: COOK FIRST, missing → glyph, NO MOVES beside TO RUN, unexplained walk discounts/FREE STEP and own spot, walking-portrait hit targets, stacked-cook stress, silent premature PLATE taps, cross-prep banner vs button order. Invalid actions already spent nothing (now a 40-seed property test). [Renders](renders/build130-followup/).
+- Checks: `tools/test.sh` 69/69 (3 new; 2 seen failing on build 130 first, the no-spend property already held); full AUTOPLAY PASS with new CROSS PREP GUIDANCE PASS + CROSS PREP TOUCH PASS (natural S4 roll, real touch walk/PREP/FIRE, AP = walks + jobs); new `tests/build130_followup.gd` at 360×640, 390×780, 960×540; every prior rendered CI check passes; late-service CSV identical. CI adds the follow-up, schedule digest and campaign diff. APK/web/browser save on CI.
+- Not done: physical phone play, Blitzo rerating, Duff's release check. Draft only: no merge, no publish.
+
 # Nov 30 — Service 5–6 cross-prep follow-up (draft)
 
 - Blitzo reported B grades S3/S4, one walk S4 and first wall at S5 cross-prep. Keep build 129/PR #56 improvements and exact build 128 balance. The event is possible from S4, not fixed to S5.

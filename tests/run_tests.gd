@@ -1514,3 +1514,86 @@ func test_occupied_queue_and_expired_forecasts() -> void:
 		check(g.stress_after(c) == k.crew[c].stress, "expired forecast equals actual stress")
 	check(g.cooks_quitting().is_empty() and g.cooks_breaking().is_empty(), "expired forecast has no quit/break warnings")
 	g.free()
+
+
+## Build 130 (Blitzo: the level-up line showed a missing glyph). Every character inside a quoted string
+## in the game's scripts must be in the bundled font: Web and some phones have no system fallback.
+func test_ui_strings_use_bundled_glyphs() -> void:
+	var font: Font = ThemeDB.fallback_font
+	var missing: Array[String] = []
+	var re := RegEx.create_from_string("\"([^\"\\\\]|\\\\.)*\"")
+	var dir := DirAccess.open("res://scripts")
+	for file in dir.get_files():
+		if not file.ends_with(".gd"):
+			continue
+		var lines := FileAccess.get_file_as_string("res://scripts/" + file).split("\n")
+		for ln in lines.size():
+			var code: String = lines[ln].strip_edges()
+			if code.begins_with("#"):
+				continue
+			for m in re.search_all(code):
+				var text := m.get_string()
+				for i in text.length():
+					var u := text.unicode_at(i)
+					if u > 127 and not font.has_char(u):
+						missing.append("%s:%d U+%04X" % [file, ln + 1, u])
+	check(missing.is_empty(), "glyphs missing from the bundled font: " + ", ".join(missing))
+
+
+## Build 130: an action that can't happen never costs AP or changes anything. Random live states,
+## every cook, every action and every station: a false return leaves the kitchen byte-identical.
+func test_invalid_actions_never_spend() -> void:
+	var refused := 0
+	for seed_value in range(1, 41):
+		var k := Kitchen.new()
+		k.hires = 1
+		k.start(4 + seed_value % 4, seed_value)
+		var r := RandomNumberGenerator.new()
+		r.seed = seed_value
+		for step in 60:
+			if k.done:
+				break
+			var c := r.randi_range(0, k.crew.size() - 1)
+			var kinds := ["fire", "plate", "run", "prep", "rush", "move", "act"]
+			var kind: String = kinds[r.randi_range(0, kinds.size() - 1)]
+			var before: Dictionary = k.to_dict()
+			var ok := false
+			match kind:
+				"fire": ok = k.fire(c)
+				"plate": ok = k.plate(c)
+				"run": ok = k.run(c)
+				"prep": ok = k.prep(c)
+				"rush": ok = k.rush(c)
+				"move": ok = k.move(c, r.randi_range(-1, Kitchen.STATIONS.size()))
+				"act": ok = k.act_here(c, 0, r.randf() < 0.5)
+			if not ok:
+				refused += 1
+				check(k.to_dict() == before, "refused %s by %s changed the kitchen (seed %d step %d)" % [kind, k.crew[c].name, seed_value, step])
+			if r.randf() < 0.25:
+				k.end_turn()
+	check(refused > 500, "enough refused actions exercised (%d)" % refused)
+
+
+## Build 130 screen: a premature PLATE / own-station tap, a closed station and a too-far walk change
+## nothing and spend no AP, but each says something.
+func test_own_station_tap_feedback_spends_nothing() -> void:
+	var g = load("res://scenes/game.tscn").instantiate()
+	root.add_child(g)
+	await process_frame
+	g.k.start(4, 11)
+	g.k.fire(0)
+	g.sel = 0
+	g._after_move()
+	var before: Dictionary = g.k.to_dict()
+	var ap: int = g.k.crew[0].ap
+	g.tap(g.station_rect(0).get_center())
+	check(g.k.to_dict() == before and g.k.crew[0].ap == ap, "tap on own cooking station spends nothing")
+	check(g.note.text.contains("NOT UP YET"), "own cooking station says it isn't up yet: " + g.note.text)
+	check(g.act_btn.text.contains("PLATE WHEN UP") and g.act_btn.disabled, "action button says when PLATE opens: " + g.act_btn.text)
+	g.k.crew[0].ap = 0
+	g.k.crew[0].at = Kitchen.PASS_IX
+	g.k.window.append({"tid": g.k.tickets[0].id, "dish": g.k.tickets[0].items[0].dish})
+	g._after_move()
+	check(g.act_btn.text.contains("NO AP TO RUN") and (g.act_btn.text.contains("CAN RUN") or g.act_btn.text.contains("NEXT TURN")), "spent cook at a full pass says who runs it: " + g.act_btn.text)
+	g.queue_free()
+	await process_frame

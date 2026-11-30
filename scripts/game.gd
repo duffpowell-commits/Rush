@@ -390,8 +390,15 @@ func _refresh_hud() -> void:
 				end_btn.text = "END TURN\n%s NEAR QUIT" % k.crew[c].name
 				break
 	act_btn.text = a if a != "" else "TAP A STATION"   # nothing to do here: say how to move
+	var waiting_pan := cooking_here(sel)
+	if a == "" and not waiting_pan.is_empty():   # build 130: a pan still cooking says when PLATE opens, not "tap a station"
+		act_btn.text = "%s: %s IN %d\nPLATE WHEN UP" % [k.crew[sel].name, waiting_pan.dish, int(waiting_pan.left)]
 	if a == "" and not k.crew[sel].out and k.crew[sel].ap <= 0 and not k.has_free_walk(sel):   # say why: this cook is spent till END TURN
 		act_btn.text = "%s: %s" % [k.crew[sel].name, "CHASING FOX" if k.crew[sel].get("fox", false) else ("ON BREAK" if k.crew[sel].get("brk", false) else "NO MOVES")]   # short: HUGE text wraps it over the status line
+		if not k.crew[sel].get("fox", false) and not k.crew[sel].get("brk", false) and k.crew[sel].at == Kitchen.PASS_IX and not k.window.is_empty():
+			# Build 130 (Blitzo): "NO MOVES" beside "1 TO RUN" read as a contradiction. Say who can run it, or when.
+			var runner := pass_runner(sel)
+			act_btn.text = "%s: NO AP TO RUN\n%s" % [k.crew[sel].name, ("%s CAN RUN" % k.crew[runner].name) if runner >= 0 else "RUNS NEXT TURN"]
 	if a == "FIRE":   # say which table it cooks for, picked or not
 		var fp := k.fire_pick(sel, pick_tid, pick_ix)
 		act_btn.text = "FIRE T%d" % fp.t.table
@@ -1048,7 +1055,7 @@ func open_levelup() -> void:
 	head.name = "LevelUp"
 	box.add_child(head)
 	var have: Array = cook_perks.get(nm, [])
-	var sub := UI.label("LV %d → %d  |  %d XP  |  %s\nPick a perk to gain a level%s" % [have.size() + 1, have.size() + 2, int(cook_xp.get(nm, 0)), Kitchen.cook_role(have),
+	var sub := UI.label("LV %d TO %d  |  %d XP  |  %s\nPick a perk to gain a level%s" % [have.size() + 1, have.size() + 2, int(cook_xp.get(nm, 0)), Kitchen.cook_role(have),
 		(". Has: " + ", ".join(have.map(func(id): return Kitchen.PERKS[id][0]))) if not have.is_empty() else "."], 20, UI.DIM)
 	sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	box.add_child(sub)
@@ -1263,13 +1270,101 @@ func _coach_steps() -> Array:
 			func(): return _stress_turn >= 0 and k.turn > _stress_turn + 1],
 		["done", "DONE = NO MOVES", func(): return _spent_seen(),
 			func(): return _spent_turn >= 0 and k.turn > _spent_turn],
-		["pick", "TAP TICKET: COOK FIRST", func(): return k.tickets.size() >= 2,
+		# Build 130 (Blitzo): only while two orders still have a dish waiting to be fired; it went stale once all were cooking.
+		["pick", "TAP TICKET: COOK FIRST", func(): return pickable_tickets() >= 2,
 			func(): return pick_tid != 0],
 		["rest", "IDLE COOKS LOSE STRESS", func(): return k.crew.any(func(c): return not c.out and c.stress >= k.stress_cap - 3),
 			func(): return false],   # nothing to do but read it: it retires after a few turns
 		["rush", "RUSH IT: +STRESS", func(): return k.action_here(sel) == "RUSH",
 			func(): return k.pans.any(func(p): return p.get("rushed", false))],
 	]
+
+
+## Orders that still have a dish waiting to fire or prep: the only ones a COOK FIRST pick can change.
+## The pan at cook c's station while it's still cooking ({} when empty, ready, or c is at the pass).
+func cooking_here(c: int) -> Dictionary:
+	if k == null or c < 0 or c >= k.crew.size() or k.crew[c].out:
+		return {}
+	var s: int = k.crew[c].at
+	if s >= k.pans.size() or k.pans[s].is_empty() or int(k.pans[s].left) <= 0:
+		return {}
+	return k.pans[s]
+
+
+## Another cook who can RUN the window this turn (standing at the pass, or able to walk there), or -1.
+func pass_runner(except: int) -> int:
+	for c in k.crew.size():
+		if c == except or k.crew[c].out or not k.can_act(c, "RUN"):
+			continue
+		if k.crew[c].at == Kitchen.PASS_IX or (k.can_act(c, "MOVE") and k.move_cost(c, Kitchen.PASS_IX) < k.crew[c].ap):
+			return c
+	return -1
+
+
+## Why a walk costs less than one AP per station (build 130, Blitzo: discounts went unexplained):
+## "FEET" (LIGHT FEET: first step free), "STRIDE" (LONG STRIDE), "MAX 2" (long walks cap at 2 AP), or "".
+func walk_reason(c: int, i: int) -> String:
+	var from: int = k.crew[c].at
+	var raw := 0
+	for st in range(mini(from, i) + 1, maxi(from, i) + 1):
+		raw += int(k.is_open(st))
+	var capped: int = k.walk_cost(from, i)
+	var perk := ""
+	if k.move_cost(c, i) < capped:
+		perk = "LONG STRIDE" if capped >= 2 and k.has_perk(c, "long_stride") else "LIGHT FEET"
+	if capped < raw:
+		return "CAP 2 + " + perk.get_slice(" ", 1) if perk != "" else "CAP: MAX 2 AP"
+	return perk
+
+
+## The cost line of a station's walk chip, fitted to width: the cook's own spot says HERE, a discount says why.
+func walk_chip_text(font: Font, c: int, i: int, width: float) -> String:
+	var cr: Dictionary = k.crew[c]
+	if i == cr.at:
+		return _fit(font, "%s HERE" % cr.name, "HERE", width, 13)
+	var cost: int = k.move_cost(c, i)
+	if cost > cr.ap:
+		return _fit(font, "TOO FAR", "FAR", width, 13)
+	if cost == 0:
+		return _fit(font, "FREE STEP", "FREE", width, 13)
+	return _fit(font, "WALK %d AP" % cost, "%d AP" % cost, width, 13)
+
+
+## The line under it: what END TURN does to this cook's stress, in words ("" when nothing changes).
+func stress_change_line(font: Font, c: int, after: int, width: float) -> String:
+	var delta := after - int(k.crew[c].stress)
+	if delta == 0:
+		return ""
+	var tries: Array = ["%+d AT END TURN" % delta, "%+d AT END" % delta, "%+d END" % delta] if delta > 0 else ["%d IF IDLE" % delta, "%d IDLE" % delta, "%d REST" % delta]
+	for t in tries:
+		if font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, UI.font_size(13)).x <= width:
+			return t
+	return tries.back()
+
+
+## The words under a cook's stress meter, fitted to the gap (build 130, Blitzo: stacked cooks' "2/6 -2
+## next" didn't say whose it was or when it lands). Stacked cooks carry their name; the change says
+## when it happens: "+1 AT END" (END TURN adds it) or "-2 IF IDLE" (a rest takes it off).
+func stress_line(font: Font, c: int, after: int, width: float) -> String:
+	var cr: Dictionary = k.crew[c]
+	var cap: int = maxi(1, k.stress_cap)
+	var tired: bool = cr.stress >= k.stress_cap - 2
+	var stacked := k.crew.any(func(o): return o != cr and not o.out and o.at == cr.at)
+	var base := ("TIRED %d/%d" if tired else "STRESS %d/%d") % [cr.stress, cap]
+	var named := "%s %d/%d" % [cr.name, cr.stress, cap]
+	var tries: Array = ([named] if stacked else [base]) + ["%d/%d" % [cr.stress, cap]]
+	for t in tries:
+		if font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, UI.font_size(14)).x <= width:
+			return t
+	return tries.back()
+
+
+func pickable_tickets() -> int:
+	return k.tickets.filter(func(t): return ticket_has_waiting(t)).size()
+
+
+func ticket_has_waiting(t: Dictionary) -> bool:
+	return not t.is_empty() and (t.items as Array).any(func(it): return it.state == "wait")
 
 
 func _stress_seen() -> bool:
@@ -1470,8 +1565,13 @@ func cross_prep_cue() -> String:
 	var it: Dictionary = order.item
 	var dest := Kitchen.station_of(it.dish)
 	if it.has("needs"):
-		return "T%d %s: PREP %s → FIRE %s" % [order.t.table, it.dish, Kitchen.STATIONS[int(it.needs)], dest]
-	return "T%d %s: PREPPED → FIRE %s" % [order.t.table, it.dish, dest]
+		var src := int(it.needs)
+		# Build 130: the station's own dish fires before its PREP when it is as urgent (Kitchen.action_here).
+		# Say so while the picked cook stands there, so the cue never contradicts the button.
+		if sel >= 0 and sel < k.crew.size() and not k.crew[sel].out and k.crew[sel].at == src and k.action_here(sel, false) == "FIRE":
+			return "T%d %s: %s FIRES FIRST, THEN PREP" % [order.t.table, it.dish, Kitchen.STATIONS[src]]
+		return "T%d %s: PREP %s, THEN FIRE %s" % [order.t.table, it.dish, Kitchen.STATIONS[src], dest]
+	return "T%d %s: PREPPED, NOW FIRE %s" % [order.t.table, it.dish, dest]
 
 
 func cross_prep_station() -> int:
@@ -1521,6 +1621,8 @@ func _coach_next() -> void:
 			# the line all night (RUSH IT sat through two services in the blind review).
 			if k.turn - int(ch.get_meta("turn", k.turn)) >= COACH_TURNS and ch.has_method("retire"):
 				ch.retire()
+			elif ch.name == "Coach_pick" and pickable_tickets() < 2 and not ch.is_queued_for_deletion():
+				ch.queue_free()   # build 130: stale once fewer than two orders have anything left to pick
 			return
 	for st in _coach_steps():
 		if _coached.get(st[0], false):
@@ -1927,6 +2029,8 @@ func cook_zone(p: Vector2) -> bool:
 	for c in k.crew.size():
 		if not k.crew[c].out and Rect2(cook_visual_pos(c) - Vector2(62, 55), Vector2(124, 123)).has_point(p):
 			return true
+		if not k.crew[c].out and cook_moving(c) and Rect2(cook_settled_pos(c) - Vector2(62, 55), Vector2(124, 123)).has_point(p):
+			return true   # a walking cook's landing spot never becomes a station tap under the finger
 	return false
 
 
@@ -1946,7 +2050,37 @@ func cook_at(p: Vector2) -> int:
 				distance = d
 			else:
 				second = minf(second, d)
-	return best if second - distance > 8.0 else -1
+	if best >= 0:
+		return best if second - distance > 8.0 else -1
+	# Build 130 (Blitzo): a walking portrait slid out from under the finger. Where it is heading
+	# is that cook's target too, unless another portrait is drawn there (then nobody: ambiguous).
+	return cook_heading_to(p)
+
+
+## The one walking cook whose settled spot (where the portrait is going) holds p, or -1.
+func cook_heading_to(p: Vector2) -> int:
+	var hit := -1
+	for c in k.crew.size():
+		if k.crew[c].out or not cook_moving(c):
+			continue
+		if Rect2(cook_settled_pos(c) - Vector2(55, 55), Vector2(110, 123)).has_point(p):
+			if hit >= 0:
+				return -1
+			hit = c
+	return hit
+
+
+func cook_moving(c: int) -> bool:
+	return _cook_draw.has(c) and (_cook_draw[c] as Vector2).distance_to(cook_pos(c)) > 2.0
+
+
+## Where cook c's portrait comes to rest: its lane once every walk has finished.
+func cook_settled_pos(c: int) -> Vector2:
+	var keep := _cook_draw
+	_cook_draw = {}
+	var pos := cook_visual_pos(c)
+	_cook_draw = keep
+	return pos
 
 
 func _select_cook(c: int) -> void:
@@ -1991,13 +2125,40 @@ func tap(p: Vector2) -> void:
 			note.text = "%s OPENS IN SERVICE %d" % [Kitchen.STATIONS[i], Kitchen.OPENS[i]]
 		return
 	if k.crew[sel].at == i:
-		return  # actions are committed only through the contextual button
+		_here_feedback(i)   # actions are committed only through the contextual button; say so (build 130)
+		return
 	if _move_undoable(sel, i):
 		_sync_guide_actor(false)
 		get_node("/root/Audio").sfx("click")
 		_after_move()
 	else:
 		_too_far(i)
+
+
+## A tap on the station the picked cook already stands at: never an action, never AP, but never silent.
+## Build 130 (Blitzo): tapping a pan before it was up did nothing and said nothing.
+func _here_feedback(i: int) -> void:
+	var cr: Dictionary = k.crew[sel]
+	var pan := cooking_here(sel)
+	var a := k.action_here(sel, false)
+	var msg := ""
+	var word := ""
+	if not pan.is_empty():
+		msg = "%s: %s NOT UP YET. PLATE IN %d" % [cr.name, pan.dish, int(pan.left)]
+		word = "NOT READY"
+	elif a != "":
+		msg = "%s IS HERE: TAP %s BELOW" % [cr.name, a]
+		word = "USE " + a
+	else:
+		msg = "%s IS ALREADY AT %s" % [cr.name, Kitchen.STATIONS[i]]
+		word = "HERE"
+	if note != null:
+		note.text = msg
+	var r := station_rect(i)
+	_fx_text(Vector2(r.get_center().x, r.position.y - 6), word, UI.key("warn"), 22)
+	if not pan.is_empty():
+		get_node("/root/Audio").sfx("bad")
+	field.queue_redraw()
 
 
 ## Inspect every active order and the NEXT demand without advancing the service.
@@ -2261,7 +2422,7 @@ func _draw_field(f: Control) -> void:
 		if tone == "bad" and not (paused or over or between) and not _settings.get_value("low_graphics"):   # about to walk: the frame throbs
 			var throb := 0.5 + 0.5 * sin(Time.get_ticks_msec() / 120.0)
 			f.draw_rect(r.grow(3.0 + 3.0 * throb), Color(UI.key("bad"), 0.5 * throb), false, 3.0)
-		if not service_ended() and t.id == pick_tid:   # picked: a thick accent frame plus a tab on the bottom (shape, not colour alone)
+		if not service_ended() and t.id == pick_tid and ticket_has_waiting(t):   # picked (and something still waits to fire): a thick accent frame plus a tab on the bottom (shape, not colour alone)
 			f.draw_rect(r.grow(4.0), UI.ACCENT, false, 4.0)
 			if not t.big:
 				f.draw_rect(Rect2(r.position.x, r.end.y - 26, r.size.x, 26), UI.ACCENT)
@@ -2269,12 +2430,12 @@ func _draw_field(f: Control) -> void:
 		var header_w := (r.size.x - 12) / 3.0
 		draw_ticket_line(f, font, ticket_text_line("table", "T%d" % t.table, Rect2(r.position + Vector2(6, 3), Vector2(header_w, 30)), 18), ticket_ink)
 		if t.big:
-			var flag := "PICK" if t.id == pick_tid else ("VIP" if t.get("vip", false) else ("CRIT" if t.get("critic", false) else "BIG"))
+			var flag := "PICK" if t.id == pick_tid and ticket_has_waiting(t) else ("VIP" if t.get("vip", false) else ("CRIT" if t.get("critic", false) else "BIG"))
 			draw_ticket_line(f, font, ticket_text_line("flag", flag, Rect2(r.position + Vector2(6 + header_w, 3), Vector2(header_w, 30)), 11), ticket_ink, true)
 		for tag in ["vip", "critic"]:   # tonight's twist: a word band on the bottom plus a doubled frame
 			if t.get(tag, false):
 				f.draw_rect(r.grow(-6.0), MenuArt.FLAME, false, 2.0)
-			if t.get(tag, false) and t.id != pick_tid and not t.big:   # picked: the COOK FIRST tab wins the band
+			if t.get(tag, false) and (t.id != pick_tid or not ticket_has_waiting(t)) and not t.big:   # picked: the COOK FIRST tab wins the band
 				f.draw_rect(Rect2(r.position.x, r.end.y - 26, r.size.x, 26), MenuArt.FLAME)
 				f.draw_string(font, Vector2(r.position.x, r.end.y - 7), tag.to_upper(), HORIZONTAL_ALIGNMENT_CENTER, r.size.x,
 					UI.font_size(13), MenuArt.PAPER_INK)
@@ -2446,7 +2607,7 @@ func _draw_field(f: Control) -> void:
 	if not service_ended() and not k.crew[command_cook].out and k.can_act(command_cook, "MOVE"):   # spent: the button already says NO MOVES
 		var me: Dictionary = k.crew[command_cook]
 		for i in Kitchen.STATIONS.size():
-			if i == me.at or not k.is_open(i):
+			if not k.is_open(i):
 				continue
 			var r := station_rect(i)
 			var cost: int = k.move_cost(command_cook, i)
@@ -2454,13 +2615,20 @@ func _draw_field(f: Control) -> void:
 			# The chip takes over the name row while a cook is picked (name + cost): above it a coach hint
 			# hid it, at the foot it hid UP! / PLATE NOW (fresh-eyes PR #30).
 			var nm: String = Kitchen.STATIONS[i] + (" x2" if i < Kitchen.PASS_IX and k.batch_at(i) == 2 else "")
-			var wl := _fit(font, "TOO FAR" if far else ("FREE STEP" if cost == 0 else "WALK %d AP" % cost), "FAR" if far else ("FREE" if cost == 0 else "%d AP" % cost), r.size.x - 8, 13)
-			var chip := Rect2(r.position.x + 3, r.position.y + 3, r.size.x - 6, 36)   # two lines: the name, then the cost
-			var tone_c: Color = UI.key("bad") if far else UI.key("info")
+			var wl := walk_chip_text(font, command_cook, i, r.size.x - 8)
+			var why := walk_reason(command_cook, i) if i != me.at and not far else ""
+			var why_fs := 11
+			while why != "" and why_fs > 8 and font.get_string_size(why, HORIZONTAL_ALIGNMENT_LEFT, -1, UI.font_size(why_fs)).x > r.size.x - 10:
+				why_fs -= 1
+			# two lines: the name, then the cost; a third says why a walk is cheaper than its stations (build 130)
+			var chip := Rect2(r.position.x + 3, r.position.y + 3, r.size.x - 6, 50 if why != "" else 36)
+			var tone_c: Color = UI.ACCENT if i == me.at else (UI.key("bad") if far else UI.key("info"))
 			f.draw_rect(chip, Color(0.03, 0.04, 0.06, 0.92))
 			f.draw_rect(chip, tone_c, false, 2.0)
 			f.draw_string(font, chip.position + Vector2(0, 15), nm, HORIZONTAL_ALIGNMENT_CENTER, chip.size.x, UI.font_size(13), ink)
 			f.draw_string(font, chip.position + Vector2(0, 31), wl, HORIZONTAL_ALIGNMENT_CENTER, chip.size.x, UI.font_size(13), tone_c)
+			if why != "":
+				f.draw_string(font, chip.position + Vector2(0, 45), why, HORIZONTAL_ALIGNMENT_CENTER, chip.size.x, UI.font_size(why_fs), ink)
 	# Membership is visible even while walking and when settled portraits spill left of PASS.
 	# Draw all branches behind portraits; a light stroke with dark outline is not colour-dependent.
 	for c in k.crew.size():
@@ -2522,7 +2690,14 @@ func _draw_field(f: Control) -> void:
 		# Stress: one box per point up to the cap (full = they quit), and the count in words under it.
 		# Blind review #3: the thin bar went unseen, and stress is what loses most first nights.
 		var cap: int = maxi(1, k.stress_cap)
-		var sw := 76.0
+		# As wide as the gap to the next cook allows: two plates side by side ran together. Build 130
+		# (Blitzo): stacked cooks' meters read as one, so the boxes keep to the same width as the plate.
+		var pw := 100.0
+		for o in k.crew.size():
+			if o != c and not k.crew[o].out:
+				pw = minf(pw, absf(cook_visual_pos(o).x - pos.x) - 6.0 if absf(cook_visual_pos(o).y - pos.y) < 60.0 else pw)
+		pw = maxf(pw, 44.0)
+		var sw := minf(76.0, pw - 4.0)
 		var seg := sw / cap
 		var tired: bool = cr.stress >= k.stress_cap - 2
 		var tone := "bad" if tired else ("warn" if cr.stress > 0 else "good")
@@ -2537,17 +2712,12 @@ func _draw_field(f: Control) -> void:
 			elif b >= after and b < cr.stress:
 				f.draw_rect(box, UI.key("good"), false, 2.0)
 		if cr.hand.is_empty():   # (a carried plate's name, or the event line, sits here instead)
-			# As wide as the gap to the next cook allows: two plates side by side ran together.
-			var pw := 100.0
-			for o in k.crew.size():
-				if o != c and not k.crew[o].out:
-					pw = minf(pw, absf(cook_pos(o).x - pos.x) - 6.0 if absf(cook_pos(o).y - pos.y) < 60.0 else pw)
-			pw = maxf(pw, 44.0)
-			var dl := "" if after == cr.stress else (" %+d next" % (after - cr.stress))
-			var sl := ("TIRED %d/%d" if tired else "STRESS %d/%d") % [cr.stress, cap] + dl
-			sl = _fit(font, sl, "%d/%d%s" % [cr.stress, cap, dl], pw - 4, 14)
-			if not dl.is_empty() and font.get_string_size(sl, HORIZONTAL_ALIGNMENT_LEFT, -1, UI.font_size(14)).x > pw - 4:
-				sl = "%d/%d" % [cr.stress, cap] # Never show a bare, ambiguous delta.
+			var sl := stress_line(font, c, after, pw - 4)
+			var sc := stress_change_line(font, c, after, pw - 4)
+			if sc != "":
+				_plate(f, Rect2(pos.x - pw / 2, pos.y + COOK_R + 66, pw, 18))
+				f.draw_string(font, Vector2(pos.x - pw / 2, pos.y + COOK_R + 80), sc, HORIZONTAL_ALIGNMENT_CENTER, pw,
+					UI.font_size(13), UI.key("bad") if after > cr.stress else UI.key("good"))
 			_plate(f, Rect2(pos.x - pw / 2, pos.y + COOK_R + 44, pw, 22))
 			f.draw_string(font, Vector2(pos.x - pw / 2, pos.y + COOK_R + 61), sl, HORIZONTAL_ALIGNMENT_CENTER, pw,
 				UI.font_size(14), UI.key("bad") if after > cr.stress else (UI.key(tone) if cr.stress > 0 else ink))
