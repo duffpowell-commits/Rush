@@ -200,6 +200,27 @@ jobs:
           godot --headless --path . --export-release "Web" build/web/index.html 2>&1 | tee web.log
           test -f build/web/index.html && test -f build/web/index.wasm && test -f build/web/index.pck
           ls -la build/web
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web
+          path: build/web
+      - name: Browser save, reload, Continue and discard (real Web export)
+        if: github.event_name == 'pull_request'
+        run: |
+          set -euo pipefail
+          python3 -m pip install playwright pillow numpy
+          python3 -m playwright install --with-deps chromium
+          sudo apt-get install -y -qq tesseract-ocr
+          python3 -m http.server 8765 --bind 127.0.0.1 --directory build/web > /tmp/rush-http.log 2>&1 &
+          trap 'kill $!' EXIT
+          python3 tools/web_save_check.py http://127.0.0.1:8765/index.html browser-save | tee browser-save.log
+      - uses: actions/upload-artifact@v4
+        if: always() && github.event_name == 'pull_request'
+        with:
+          name: browser-save
+          path: |
+            browser-save
+            browser-save.log
       - name: Web zip to the "dev" release (main only; itch.io takes this zip as-is)
         # Rush_web.zip = build/web with index.html at the top, the layout itch's HTML upload wants.
         # Phone fallback for itch: tap the zip in Releases -> dev, then upload it on the itch page.

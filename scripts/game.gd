@@ -75,6 +75,8 @@ var _steam_t := 0.0          # time since the last steam redraw
 var _flinch := {}            # cook -> msec until their burn flinch ends
 var _crew_action := {}       # cook -> [action, animation expiry]
 var _cook_draw := {}         # cook -> where they're drawn: they walk there instead of jumping (8.5 pass)
+var _guide_pick_tid := 0
+var _guide_pick_ix := -1
 var pick_ix := -1            # dish on that ticket the player tapped: FIRE cooks exactly it (-1 = any)
 var pick_tid := 0            # ticket the player tapped: FIRE cooks for it first (0 = most urgent)
 var paused := false
@@ -342,8 +344,14 @@ func _refresh_hud() -> void:
 
 	if pick_tid != 0 and k.ticket(pick_tid).is_empty():
 		pick_tid = 0   # served or walked: back to most urgent
-	if pick_tid == 0 or (pick_ix >= 0 and k.ticket(pick_tid).items[pick_ix].state != "wait"):
-		pick_ix = -1   # the picked dish went on: the table stays picked
+	# The FIRE selection remains waiting-only; tutorial tracks its identity after FIRE.
+	if pick_tid == 0 or pick_tid != _guide_pick_tid:
+		_guide_pick_tid = pick_tid
+		_guide_pick_ix = -1
+	if pick_ix >= 0 and pick_tid != 0 and pick_ix < k.ticket(pick_tid).items.size():
+		_guide_pick_ix = pick_ix
+	if pick_tid == 0 or (pick_ix >= 0 and (pick_ix >= k.ticket(pick_tid).items.size() or k.ticket(pick_tid).items[pick_ix].state != "wait")):
+		pick_ix = -1
 	_sync_guide_actor()
 	if not guide_cue().is_empty():
 		for ch in get_children():
@@ -403,10 +411,7 @@ func _refresh_hud() -> void:
 		act_btn.text += " (FREE)"
 	if a != "":   # whose move this is, on the button (stress pass: taps moved the wrong cook)
 		var named := "%s: %s" % [k.crew[sel].name, act_btn.text]
-		var bf := act_btn.get_theme_font("font")
-		var room := act_btn.size.x - 20.0 if act_btn.size.x > 40.0 else 210.0
-		if bf == null or bf.get_string_size(named, HORIZONTAL_ALIGNMENT_LEFT, -1, act_btn.get_theme_font_size("font_size")).x <= room * 2.0:
-			act_btn.text = named   # up to two lines: the button wraps, and grows up, not off the screen
+		act_btn.text = named   # fit_button_text shrinks/wraps rather than dropping the actor
 	if a != "" and a != "RUSH" and not k.crew[sel].out and not k.crew[sel].acted:
 		# The first move of a turn ends this cook's rest: say what it costs before the tap (8.5 pass).
 		# PLATE empties the pan here, so its burn never lands on this cook (fresh-eyes PR #27)
@@ -490,6 +495,8 @@ func _house_reads(g: String, lost: bool = false) -> String:
 
 func _new_service() -> void:
 	_guided_actor_key = ""
+	_guide_pick_tid = 0
+	_guide_pick_ix = -1
 	_cancel_gesture()
 	_crew_action.clear()
 	_cook_draw = {}   # a new service starts with everyone at their spot, not sliding from last service's
@@ -889,7 +896,7 @@ var _shop_opened := false   # the SHOP button says NEW! until it's opened after 
 
 
 ## Spend banked tips on upgrades for the rest of tonight. Each one is bought once.
-func open_shop() -> void:
+func open_shop(welcome := false) -> void:
 	_shop_opened = true
 	var box := UI.sheet(self, 500)
 	MenuArt.diner_sheet(box)
@@ -903,6 +910,11 @@ func open_shop() -> void:
 	bank.name = "Bank"
 	bank.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	box.add_child(bank)
+	if welcome:
+		var message := UI.label("WELCOME, JO!  •  JOINS THE NEXT SERVICE", 16, UI.key("good"))
+		message.name = "ShopWelcome"
+		message.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		box.add_child(message)
 	var owned: Array[String] = []
 	var listed: Array = Upgrades.shown(perks, level)
 	for id in Upgrades.ORDER:
@@ -961,44 +973,7 @@ func buy(id: String, box: VBoxContainer) -> void:
 	_shop_label()
 	_refresh_points()
 	UI.close_sheet(box)
-	if id == "temp":
-		_crew_expanded()
-	else:
-		open_shop()
-
-
-## One-time celebration: the existing painted crew art, with Jo highlighted.
-func _crew_expanded() -> void:
-	var box := UI.sheet(self)
-	MenuArt.diner_sheet(box)
-	var head := UI.label("CREW EXPANDED", 34, UI.ACCENT)
-	head.name = "CrewExpanded"
-	box.add_child(head)
-	_stamp(head)
-	box.add_child(UI.label("WELCOME TO THE LINE, JO!", 22, UI.key("good")))
-	var row := HBoxContainer.new()
-	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	row.add_theme_constant_override("separation", 8)
-	box.add_child(row)
-	for nm in ["DEV", "MO", "JO"]:
-		var column := VBoxContainer.new()
-		row.add_child(column)
-		var atlas := AtlasTexture.new()
-		atlas.atlas = CREW_SHEETS[nm]
-		atlas.region = Rect2(0, 0, 128, 176)
-		var pic := TextureRect.new()
-		pic.texture = atlas
-		pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		pic.custom_minimum_size = Vector2(116, 160)
-		column.add_child(pic)
-		column.add_child(UI.label(nm + ("  +" if nm == "JO" else ""), 20, UI.key("good") if nm == "JO" else UI.DIM))
-	var info := UI.label("Jo joins every remaining service.\nOne payment. No more hire fees.", 22)
-	info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	box.add_child(info)
-	box.add_child(MenuArt.primary(UI.button("LET'S COOK!", func():
-		UI.close_sheet(box)
-		open_shop(), 88)))
+	open_shop(id == "temp")
 
 
 ## Best night on this phone (shown on the title): survives GAME OVER and NEW GAME.
@@ -1312,8 +1287,9 @@ func guide_order() -> Dictionary:
 	orders.sort_custom(func(a, b): return a.time < b.time)
 	var picked := k.ticket(pick_tid)
 	if not picked.is_empty():
-		if pick_ix >= 0 and pick_ix < picked.items.size() and picked.items[pick_ix].state != "served":
-			var it: Dictionary = picked.items[pick_ix]
+		var tracked_ix := pick_ix if pick_ix >= 0 else (_guide_pick_ix if _guide_pick_tid == pick_tid else -1)
+		if tracked_ix >= 0 and tracked_ix < picked.items.size() and picked.items[tracked_ix].state != "served":
+			var it: Dictionary = picked.items[tracked_ix]
 			return {"ticket": picked, "item": it, "station": Kitchen.DISHES[it.dish].st}
 		orders.erase(picked)
 		orders.push_front(picked)
@@ -1327,7 +1303,7 @@ func guide_order() -> Dictionary:
 ## Prefer the selected runner, then any eligible cook already at the pass.
 func guide_runner() -> int:
 	var order := guide_order()
-	if order.is_empty() or order.item.state != "carried":
+	if order.is_empty():
 		return -1
 	if k.action_here(sel, false) == "RUN":
 		return sel
@@ -1340,11 +1316,13 @@ func guide_runner() -> int:
 ## If nobody can RUN yet, find a cook who can actually reach the pass this turn.
 func guide_pass_actor() -> int:
 	var order := guide_order()
-	if order.is_empty() or order.item.state != "carried":
+	if order.is_empty():
 		return -1
 	var runner := guide_runner()
 	if runner >= 0:
 		return runner
+	if order.item.state != "carried":
+		return -1
 	if _can_walk(sel, Kitchen.PASS_IX):
 		return sel
 	for c in k.crew.size():
@@ -1356,11 +1334,11 @@ func guide_pass_actor() -> int:
 # Auto-select at a new final-step opportunity, not on every refresh/manual tap.
 var _guided_actor_key := ""
 
-func _sync_guide_actor() -> void:
+func _sync_guide_actor(allow_select := true) -> void:
 	var order := guide_order()
 	var actor := guide_pass_actor()
-	var key := "" if actor < 0 else "%d:%s" % [order.ticket.id, "RUN" if guide_runner() >= 0 else "WALK"]
-	if not key.is_empty() and key != _guided_actor_key:
+	var key := "" if actor < 0 else "%d:%d:%s:%s" % [order.ticket.id, order.ticket.items.find(order.item), order.item.state, "RUN" if guide_runner() >= 0 else "WALK"]
+	if allow_select and not key.is_empty() and key != _guided_actor_key:
 		sel = actor
 	_guided_actor_key = key
 
@@ -1369,6 +1347,8 @@ func guide_step() -> int:
 	var order := guide_order()
 	if order.is_empty():
 		return 4
+	if guide_runner() >= 0:
+		return 3
 	match order.item.state:
 		"wait": return 0
 		"cooking": return 1
@@ -1781,12 +1761,13 @@ func _end_gesture(id: int, p: Vector2) -> void:
 			var before := _snap()
 			sel = c
 			if k.move(c, i):
+				_sync_guide_actor(false)
 				_undo = before
 				_after_move()
 	elif short_tap:
 		if c >= 0 and not k.crew[c].out:
 			_select_cook(c)
-		elif end_station < 0 or (start_station == end_station and cook_at(p) < 0):
+		elif cook_at(p) < 0 and (end_station < 0 or start_station == end_station):
 			tap(p)
 
 
@@ -1803,6 +1784,25 @@ func _can_walk(c: int, i: int) -> bool:
 
 func cook_visual_pos(c: int) -> Vector2:
 	var pos: Vector2 = _cook_draw.get(c, cook_pos(c))
+	# Portraits can cross while walking. Allocate each an independent visual/hit lane
+	# in current draw order, using destination order only to break exact ties.
+	if not k.crew[c].out:
+		var active: Array[int] = []
+		for i in k.crew.size():
+			if not k.crew[i].out:
+				active.append(i)
+		active.sort_custom(func(a, b):
+			var ax: float = _cook_draw.get(a, cook_pos(a)).x
+			var bx: float = _cook_draw.get(b, cook_pos(b)).x
+			return ax < bx or (is_equal_approx(ax, bx) and cook_pos(a).x < cook_pos(b).x))
+		var gap := minf(116.0, (field.size.x - 112.0) / maxf(1.0, active.size() - 1))
+		var xs: Array[float] = []
+		for i in active.size():
+			var x: float = _cook_draw.get(active[i], cook_pos(active[i])).x
+			xs.append(maxf(x, 56.0 if i == 0 else xs[i - 1] + gap))
+		for i in range(active.size() - 1, -1, -1):
+			xs[i] = minf(xs[i], field.size.x - 56.0 if i == active.size() - 1 else xs[i + 1] - gap)
+		pos.x = xs[active.find(c)]
 	var cr: Dictionary = k.crew[c]
 	if not _settings.get_value("low_graphics") and not cr.out:
 		var tt := Time.get_ticks_msec() / 1000.0
@@ -1826,22 +1826,34 @@ func crew_frame(c: int) -> int:
 	return 2 if cr.acted else 0
 
 
+func cook_nameplate(c: int) -> String:
+	var cr: Dictionary = k.crew[c]
+	var moving: bool = _cook_draw.get(c, cook_pos(c)).distance_to(cook_pos(c)) > 2.0
+	return "%s L%d %s%s" % [cr.name, (cr.perks as Array).size() + 1, "TO " if moving else "/ ", Kitchen.STATIONS[cr.at]]
+
+
 func cook_at(p: Vector2) -> int:
 	var best := -1
 	var distance := INF
+	var second := INF
 	for c in k.crew.size():
 		if k.crew[c].out:
 			continue
 		var pos := cook_visual_pos(c)
-		var d := pos.distance_squared_to(p)
-		if Rect2(pos - Vector2(43, 55), Vector2(86, 108)).has_point(p) and d < distance:
-			best = c
-			distance = d
-	return best
+		var d := absf(pos.x - p.x)
+		if Rect2(pos - Vector2(55, 55), Vector2(110, 123)).has_point(p):
+			if d < distance:
+				second = distance
+				best = c
+				distance = d
+			else:
+				second = minf(second, d)
+	return best if second - distance > 8.0 else -1
 
 
 func _select_cook(c: int) -> void:
 	sel = c
+	_sync_guide_actor(false)
 	get_node("/root/Audio").sfx("click")
 	_after_move()
 
@@ -1863,6 +1875,7 @@ func tap(p: Vector2) -> void:
 			else:
 				pick_tid = 0 if pick_tid == rail[i].id else rail[i].id
 				pick_ix = -1
+				_guide_pick_ix = -1
 			get_node("/root/Audio").sfx("click")
 			_after_move()
 			return
@@ -1880,6 +1893,7 @@ func tap(p: Vector2) -> void:
 	if k.crew[sel].at == i:
 		return  # actions are committed only through the contextual button
 	if _move_undoable(sel, i):
+		_sync_guide_actor(false)
 		get_node("/root/Audio").sfx("click")
 		_after_move()
 	else:
@@ -1937,7 +1951,7 @@ func _move_undoable(c: int, i: int) -> bool:
 
 
 func _snap() -> Dictionary:
-	return {"k": k.to_dict(), "sel": sel, "pick_tid": pick_tid, "pick_ix": pick_ix}
+	return {"k": k.to_dict(), "sel": sel, "pick_tid": pick_tid, "pick_ix": pick_ix, "guide_pick_tid": _guide_pick_tid, "guide_pick_ix": _guide_pick_ix}
 
 
 ## Take back the last move of this turn, once a turn (8.5 plan #4, IGN build 89: a mis-tap cost a move
@@ -1953,6 +1967,8 @@ func undo() -> void:
 	sel = int(_undo.sel)
 	pick_tid = int(_undo.pick_tid)
 	pick_ix = int(_undo.pick_ix)
+	_guide_pick_tid = int(_undo.get("guide_pick_tid", 0))
+	_guide_pick_ix = int(_undo.get("guide_pick_ix", -1))
 	score = _night_before + k.served
 	_undo = {}
 	_undo_used = true
@@ -2383,7 +2399,7 @@ func _draw_field(f: Control) -> void:
 			f.draw_rect(np, UI.key("bad"))
 		else:
 			_plate(f, np)
-		var name_label := "%s L%d / %s" % [cr.name, (cr.perks as Array).size() + 1, Kitchen.STATIONS[cr.at]]
+		var name_label := cook_nameplate(c)
 		var name_fs := UI.font_size(12)
 		while name_fs > 10 and font.get_string_size(name_label, HORIZONTAL_ALIGNMENT_LEFT, -1, name_fs).x > np.size.x - 4:
 			name_fs -= 1
