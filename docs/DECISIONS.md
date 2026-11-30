@@ -1,3 +1,7 @@
+# Nov 30 — Build 126 web-review follow-up
+
+Keep all of PR #54. Explicit moving destination, separated animated crew hit lanes, manual selection precedence, retained tutorial dish identity and RUN priority, inline shop welcome. Matched six seeds and 18 services against build 124: same next-service counts and results, so no balancing changes. Preserve art, price, save v9 and signing. Real browser persistence validation is a PR-only CI test against the export, not equivalent to native launch checks. Draft only; no merge or publication.
+
 # Nov 29 — Build 125 presentation and tap follow-up
 
 Owner authorized presentation/input polish relative to exact PR #53 build 125 head, and a measured S4–6 benchmark without changes to balance. Keep the existing cook grouping and saved-night confirmation. Give action feedback, caption and imminent burn warning separate placements; use an expanded header on landscape, compact portrait warning temporarily takes precedence over the coach band. Name every burn independently of quit/break forecast, retain station-level PLATE NOW and text/contrast settings. Keep intentional direct tap and drag, reject short cross-boundary releases and invisible vertical station slack. Test in the engine at the three requested sizes, with all text/contrast combinations, and keep the separate benchmark reproducible. No art, save, scoring, kitchen rules or signing changes. See HANDOFF and benchmark report. No release or merge.

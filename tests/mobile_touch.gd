@@ -102,10 +102,58 @@ func _initialize() -> void:
 	check(absf(moving_link[-1].x - game.cook_visual_pos(1).x) < 0.1, "moving connector follows animated portrait")
 	game._cook_draw[1] = settled
 	check(game.crew_frame(1) != 1 and game.k.crew[1].at == game.Kitchen.PASS_IX, "settled runner remains associated with PASS")
+	# A tracked waiting dish must not hide a legal RUN for another dish on PASS.
+	game.k.tickets.append({"id": 999, "table": 99, "time": 9, "big": false, "items": [{"dish": "FRIES", "state": "wait"}]})
+	game.pick_tid = 999
+	game.pick_ix = 0
+	game._after_move()
+	check(game.guide_cue().contains("RUN") and not game.guide_cue().contains("END TURN"), "RUN takes precedence over a tracked waiting dish")
+	# Preserve tracked dish identity from wait through carried, even after FIRE selection clears.
+	var mixed: Dictionary = game.k.ticket(999)
+	mixed.items.push_front({"dish": "BURGER", "state": "wait"})
+	game.pick_ix = 1
+	game._after_move()
+	mixed.items[1].state = "carried"
+	game.k.window.append({"tid": 999, "dish": "FRIES"})
+	game._after_move()
+	check(game.pick_ix == -1 and game.guide_order().item.dish == "FRIES" and game.guide_order().item.state == "carried", "tracked fries stay tracked on PASS")
+	check(game.guide_cue().contains("RUN"), "carried fries cue prioritizes RUN")
+	game.pick_tid = 0
+	game.pick_ix = -1
+	game._after_move()
+	game._cook_draw[1] = settled - Vector2(50, 0)
+	check(game.has_method("cook_nameplate") and game.call("cook_nameplate", 1).contains("TO PASS"), "moving nameplate explicitly names destination")
+	game.field.queue_redraw()
+	await shot("moving_destination")
+	game._cook_draw[1] = settled
+	check(game.has_method("cook_nameplate") and not game.call("cook_nameplate", 1).contains("TO PASS"), "settled nameplate names membership")
 	await shot("tutorial_run")
 	var other: Vector2 = game.cook_visual_pos(0)
 	await touch(other, other)
 	check(game.sel == 0 and game.guide_cue().contains("THEN RUN"), "manual cook selection remains meaningful during final cue")
+	# Ambiguous overlap must not choose a cook merely by iteration order.
+	var midpoint: Vector2 = (game.cook_visual_pos(0) + game.cook_visual_pos(1)) / 2.0
+	game._cook_draw[0] = midpoint - Vector2(20, 0)
+	game._cook_draw[1] = midpoint + Vector2(20, 0)
+	midpoint = (game.cook_visual_pos(0) + game.cook_visual_pos(1)) / 2.0
+	check(game.cook_at(midpoint) == -1, "ambiguous close-cook tap rejected")
+	for c in [0, 1]:
+		check(game.cook_at(game.cook_visual_pos(c)) == c, "moving close cooks have independent targets")
+	game._cook_draw.clear()
+	game._guided_actor_key = ""
+	game._select_cook(0)
+	check(game.sel == 0 and game.guide_cue().contains("THEN RUN"), "explicit selection is not overwritten by stale guide actor")
+	game.cash = 300
+	game.open_shop()
+	var buy_jo: Button = game.find_child("Buy_temp", true, false)
+	buy_jo.pressed.emit()
+	await frames(4)
+	var welcome: Label = game.find_child("ShopWelcome", true, false)
+	check(welcome != null and welcome.text.contains("JO") and game.find_child("CrewExpanded", true, false) == null, "Jo purchase stays in shop with welcome")
+	await shot("shop_jo")
+	for sheet in get_nodes_in_group("sheet"):
+		sheet.queue_free()
+	await frames(2)
 	game.k.start(3, 7)
 	game.level = 3
 	game.k.tickets = [{"id": 990, "table": 10, "time": 8, "big": false, "items": [{"dish": "BURGER", "state": "wait"}]}, {"id": 991, "table": 11, "time": 8, "big": false, "items": [{"dish": "BURGER", "state": "wait"}]}]

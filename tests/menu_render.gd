@@ -41,8 +41,9 @@ func _initialize() -> void:
 		root.add_child(game)
 		current_scene = game
 		await frames(5)
-		game._crew_expanded()
-		await capture("crew_expanded", get_nodes_in_group("sheet").back())
+		game.perks.append("temp")
+		game.open_shop(true)
+		await capture("shop_welcome", get_nodes_in_group("sheet").back())
 		get_nodes_in_group("sheet").back().queue_free()
 		await frames(3)
 		game.pause()

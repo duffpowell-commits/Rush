@@ -577,12 +577,12 @@ func _run() -> void:
 	var nudge: String = bank_n.text if bank_n != null else "-"
 	await _click("THIRD COOK")
 	await _frames(4)
-	var unlock: bool = _find("LET'S COOK!") != null and get_tree().root.find_child("CrewExpanded", true, false) != null
+	var welcome: Label = get_tree().root.find_child("ShopWelcome", true, false)
+	var unlock: bool = welcome != null and welcome.text.contains("JO") and _find("DONE") != null and _find("LET'S COOK!") == null
 	var crew_saved: Dictionary = get_node("/root/Save").read()
 	var crew_bought: bool = game.perks.has("temp") and game.cash == 255 and crew_saved.cash == 255 and crew_saved.perks.has("temp")
 	await get_tree().create_timer(0.4).timeout
 	await _shot("crew_expanded")
-	await _click("LET'S COOK!")
 	await _frames(4)
 	var again_b: Button = get_tree().root.find_child("Buy_temp", true, false)
 	var duplicate_blocked: bool = again_b != null and again_b.disabled and again_b.text.contains("OWNED")
