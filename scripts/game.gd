@@ -353,7 +353,7 @@ func _refresh_hud() -> void:
 	if pick_tid == 0 or (pick_ix >= 0 and (pick_ix >= k.ticket(pick_tid).items.size() or k.ticket(pick_tid).items[pick_ix].state != "wait")):
 		pick_ix = -1
 	_sync_guide_actor()
-	if not guide_cue().is_empty():
+	if not guide_cue().is_empty() or not cross_prep_cue().is_empty():
 		for ch in get_children():
 			if ch.name.begins_with("Coach_"):
 				ch.hide()
@@ -378,7 +378,7 @@ func _refresh_hud() -> void:
 	burn_warning.add_theme_font_size_override("font_size", fit_scaled_text(burn_warning.get_theme_font("font"), burn_warning.text, Vector2(burn_warning.size.x - 8, 64 if wide else 22), 28 if wide else 20))
 	# The guided checklist and generic coach own the lower band only when no burn is pending.
 	for ch in get_children():
-		if ch.name.begins_with("Coach_") and guide_cue().is_empty():
+		if ch.name.begins_with("Coach_") and guide_cue().is_empty() and cross_prep_cue().is_empty():
 			ch.visible = wide or burns.is_empty()
 	if not burns.is_empty() and quits.is_empty() and brk.is_empty():
 		end_btn.text = "END TURN\n%s BURN%s" % [" + ".join(burns), "S" if burns.size() == 1 else ""]
@@ -1144,7 +1144,12 @@ func tonight() -> void:
 		var head := UI.label(ev[0], 36, MenuArt.FLAME)
 		head.name = "Twist"
 		box.add_child(head)
-		box.add_child(UI.label(ev[1], 24))
+		if k.event == "prep":
+			var explain := UI.label("PREP at the ticket’s ingredient station (1 AP; Prep Hand may be free). No pan or carrying. Then FIRE at the dish’s cooking station.", 24)
+			explain.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			box.add_child(explain)
+		else:
+			box.add_child(UI.label(ev[1], 24))
 	box.add_child(MenuArt.primary(UI.button("HEARD!", func():
 		UI.close_sheet(box)
 		twist_box = null, 88)))
@@ -1434,6 +1439,46 @@ func guide_cue() -> String:
 	return "3/4 WALK TO PASS: TAP %s" % ("END TURN" if target == "END" else target)
 
 
+## Context comes from the saved ticket flags, so it appears on the first actual
+## cross-prep order and survives Continue without a new tutorial/save flag.
+func cross_prep_order() -> Dictionary:
+	if service_ended() or k.event != "prep":
+		return {}
+	var orders := k.tickets.duplicate()
+	orders.sort_custom(func(a, b): return a.time < b.time)
+	var picked := k.ticket(pick_tid)
+	if not picked.is_empty():
+		orders.erase(picked)
+		orders.push_front(picked)
+		if pick_ix >= 0 and pick_ix < picked.items.size():
+			var it: Dictionary = picked.items[pick_ix]
+			if it.state == "wait" and (it.has("needs") or it.get("prepped", false)):
+				return {"t": picked, "item": it}
+	# Keep the just-prepared dish actionable until FIRE, even across reload.
+	for prepared in [true, false]:
+		for t in orders:
+			for it in t.items:
+				if it.state == "wait" and (it.get("prepped", false) if prepared else it.has("needs")):
+					return {"t": t, "item": it}
+	return {}
+
+
+func cross_prep_cue() -> String:
+	var order := cross_prep_order()
+	if order.is_empty():
+		return ""
+	var it: Dictionary = order.item
+	var dest := Kitchen.station_of(it.dish)
+	if it.has("needs"):
+		return "T%d %s: PREP %s → FIRE %s" % [order.t.table, it.dish, Kitchen.STATIONS[int(it.needs)], dest]
+	return "T%d %s: PREPPED → FIRE %s" % [order.t.table, it.dish, dest]
+
+
+func cross_prep_station() -> int:
+	var order := cross_prep_order()
+	return -1 if order.is_empty() else int(order.item.get("needs", Kitchen.DISHES[order.item.dish].st))
+
+
 func guide_font_size(font: Font, width: float) -> int:
 	var size := mini(UI.font_size(18), 24)
 	while size > 12 and font.get_string_size(guide_cue(), HORIZONTAL_ALIGNMENT_LEFT, -1, size).x > width:
@@ -1466,7 +1511,7 @@ func ticket_cook_total(t: Dictionary) -> int:
 func _coach_next() -> void:
 	if burn_warning != null and not burn_warning.text.is_empty() and field.size.x < 900:
 		return
-	if k != null and guide_step() < 4:
+	if k != null and (guide_step() < 4 or not cross_prep_cue().is_empty()):
 		return # The first-ticket checklist replaces generic prompts.
 	if k == null or paused or over or between or is_instance_valid(twist_box):
 		return
@@ -2279,9 +2324,11 @@ func _draw_field(f: Control) -> void:
 	f.draw_string(font, Vector2(pad, y0 + 240 + rail_extra()), ("SWIPE %d–%d/%d" % [rail_off + 1, mini(rail_off + 4, k.tickets.size()), k.tickets.size()] if k.tickets.size() > 4 and not service_ended() else next_line(font, f.size.x - 20 - more_w)), HORIZONTAL_ALIGNMENT_LEFT, f.size.x - 20 - more_w, UI.font_size(18), ink)
 	# Explicit step and tap: a dark strip, scaled text and a separate target outline.
 	var cue := guide_cue()
+	if cue.is_empty():
+		cue = cross_prep_cue()
 	if not cue.is_empty() and (f.size.x >= 900 or burn_warning == null or burn_warning.text.is_empty()):
 		var box := Rect2(10, y0 + 270 + rail_extra(), f.size.x - 20, 28)
-		var fs := guide_font_size(font, box.size.x - 12)
+		var fs := fit_scaled_text(font, cue, box.size - Vector2(12, 2), 18) if not cross_prep_cue().is_empty() else guide_font_size(font, box.size.x - 12)
 		f.draw_rect(box, Color.BLACK)
 		f.draw_rect(box, ink, false, 2.0)
 		f.draw_string(font, box.position + Vector2(0, (box.size.y - font.get_height(fs)) / 2.0 + font.get_ascent(fs)), cue, HORIZONTAL_ALIGNMENT_CENTER, box.size.x, fs, ink)
@@ -2290,7 +2337,7 @@ func _draw_field(f: Control) -> void:
 	for i in Kitchen.STATIONS.size():
 		var r := station_rect(i)
 		var here: bool = k.crew[sel].at == i
-		var guided: bool = guide_target() == Kitchen.STATIONS[i]
+		var guided: bool = guide_target() == Kitchen.STATIONS[i] or (cross_prep_station() == i and (f.size.x >= 900 or burn_warning == null or burn_warning.text.is_empty()))
 		if not k.is_open(i) and r.size.x < 60.0:   # a narrow closed slot: dim, with the service it opens in
 			f.draw_rect(r, Color(UI.panel_color(), 0.45))
 			f.draw_rect(r, Color("4a5878"), false, 2.0)

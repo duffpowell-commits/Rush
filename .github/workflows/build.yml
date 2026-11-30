@@ -94,6 +94,33 @@ jobs:
           timeout 120 xvfb-run -a -s "-screen 0 1080x1920x24" godot --path . --rendering-driver opengl3 --resolution 390x780 --script tests/four_service_inputs.gd -- --shots="$PWD/renders/four-services" 2>&1 | tee four-services.log
           grep -q '^FOUR INPUT SERVICES PASS$' four-services.log
           ! grep -qE '^FAIL|SCRIPT ERROR' four-services.log
+      - name: First cross-prep, actual PREP action and resume
+        run: |
+          set -euo pipefail
+          for size in 360x640 390x780 960x540; do
+            export XDG_DATA_HOME=$(mktemp -d)
+            timeout 120 xvfb-run -a -s "-screen 0 1080x1920x24" godot --path . --rendering-driver opengl3 --resolution "$size" --script tests/cross_prep_context.gd -- --shots="$PWD/renders/cross-prep/$size" 2>&1 | tee "cross-prep-$size.log"
+            grep -q '^CROSS PREP CONTEXT PASS$' "cross-prep-$size.log"
+            ! grep -qE '^FAIL|SCRIPT ERROR' "cross-prep-$size.log"
+          done
+          export XDG_DATA_HOME=$(mktemp -d)
+          timeout 120 xvfb-run -a -s "-screen 0 1080x1920x24" godot --path . --rendering-driver opengl3 --resolution 390x780 --script tests/cross_prep_context.gd -- --huge --shots="$PWD/renders/cross-prep/huge" 2>&1 | tee cross-prep-huge.log
+          grep -q '^CROSS PREP CONTEXT PASS$' cross-prep-huge.log
+          ! grep -qE '^FAIL|SCRIPT ERROR' cross-prep-huge.log
+      - name: Six services with paid upgrades and late deliberate loss
+        run: |
+          set -euo pipefail
+          export XDG_DATA_HOME=$(mktemp -d)
+          timeout 120 xvfb-run -a -s "-screen 0 1080x1920x24" godot --path . --rendering-driver opengl3 --resolution 390x780 --script tests/four_service_inputs.gd -- --services=6 --seed=202 --shots="$PWD/renders/six-services" 2>&1 | tee six-services.log
+          grep -q '^6 INPUT SERVICES PASS$' six-services.log
+          grep -q '^LATE DELIBERATE LOSS PASS' six-services.log
+          ! grep -qE '^FAIL|SCRIPT ERROR' six-services.log
+      - name: Matched late-service action economy
+        run: |
+          set -euo pipefail
+          XDG_DATA_HOME=$(mktemp -d) godot --headless --path . --script tools/cross_prep_benchmark.gd 2>&1 | tee late-economy.log
+          grep -q '^CROSS PREP BENCHMARK PASS$' late-economy.log
+          grep -E '^(service,|[456],)' late-economy.log | diff -u docs/benchmarks/build128-cross-prep.csv -
       - name: Three services and deliberate loss
         run: |
           set -euo pipefail

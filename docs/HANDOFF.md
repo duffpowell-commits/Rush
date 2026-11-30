@@ -1,3 +1,9 @@
+# Nov 30 — Service 5–6 cross-prep follow-up (draft)
+
+- Blitzo reported B grades S3/S4, one walk S4 and first wall at S5 cross-prep. Keep build 129/PR #56 improvements and exact build 128 balance. The event is possible from S4, not fixed to S5.
+- Tonight explains PREP at the ingredient station (ordinary 1 AP, available Prep Hand can be free), no pan or carrying; FIRE at dish station. Live banner names actual table, dish and stations (PREP source → FIRE destination), then PREPPED → FIRE. It follows live saved ticket flags rather than mutating selection or adding tutorial save fields; restores across Continue. Burn warnings retain precedence, no AP or kitchen rule changes.
+- Added 18 first-trigger, actual walk/PREP/FIRE, save/resume both before and after PREP, text bounds, and ended-service checks; added six-service paid-upgrade replay and late deliberate-loss save clear. [Matched late-service benchmark](benchmarks/build128-cross-prep.md): 342 identical independent rows, 11 matched continuous attempts (seed 202 completes six, others retained as losses). [Rendered evidence](renders/cross-prep-followup/), including Huge/high-contrast. CI checks these alongside all prior checks. Physical phone remains pending; draft only, no merge/publication.
+
 # Nov 30 — Build 128 follow-up (draft candidate)
 
 - Exact parent requested: PR #55 `809d66f595d77d0ddd3943a418a15769532abf2b`; normal fetch was blocked, so recovered 34 changed blobs through GitHub, verified their hashes and the full remote tree `d0357fade9a0097034653ce73c1186e567a92cfe`. Remote candidate is to use the actual parent, not the local reconstruction commit.

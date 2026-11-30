@@ -1,3 +1,7 @@
+# Nov 30 — Cross-prep teaching, not a difficulty nerf
+
+Player reports S5 cross-prep as first wall. Teach actual ingredient PREP → dish FIRE when a live ticket requires it; restore the hint from existing saved flags. Keep all AP, price, stress, grace, progression and other formulas. Matched late-service action-economy benchmark shows detours and more work; no balance adjustment without Duff’s approval.
+
 # Nov 30 — Build 128 feedback
 
 Keep build 128's rules, economy, save, shop, cook selection and destination nameplates. Fix the guide's state and actor checks, protect ambiguous crew gestures from station fallback, name the movement cost unit and busy pan, and label the next perk-earned level without changing progression. Matched six seeds and 18 services plus a four-service purchased-upgrade replay against the exact baseline, identical. Draft-only exact-head CI; no merge or publication.

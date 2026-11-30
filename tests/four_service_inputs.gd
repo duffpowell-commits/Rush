@@ -3,6 +3,7 @@ extends SceneTree
 var game: Control
 var shots := ""
 var seed_value := 7
+var service_limit := 4
 func _initialize() -> void:
 	await process_frame
 	for arg in OS.get_cmdline_user_args():
@@ -10,6 +11,8 @@ func _initialize() -> void:
 			shots = arg.trim_prefix("--shots=")
 		if arg.begins_with("--seed="):
 			seed_value = int(arg.trim_prefix("--seed="))
+		if arg.begins_with("--services="):
+			service_limit = int(arg.trim_prefix("--services="))
 	root.get_node("Save").clear()
 	root.get_node("Settings").set_value("low_graphics", true)
 	game = load("res://scenes/game.tscn").instantiate()
@@ -17,7 +20,7 @@ func _initialize() -> void:
 	current_scene = game
 	await process_frame
 	game.rng.seed = seed_value
-	for service in range(1, 5):
+	for service in range(1, service_limit + 1):
 		var turns := 0
 		while not game.between and not game.over and turns < 80:
 			for c in game.k.crew.size():
@@ -47,11 +50,11 @@ func _initialize() -> void:
 			turns += 1
 			await process_frame
 		if not game.between or game.over:
-			fail("service %d incomplete served=%d/%d walked=%d turns=%d" % [service, game.k.served, game.k.total, game.k.walked, turns])
+			fail("service %d incomplete served=%d/%d walked=%d turns=%d event=%s" % [service, game.k.served, game.k.total, game.k.walked, turns, game.k.event])
 			return
-		print("INPUT SERVICE %d grade=%s served=%d/%d walked=%d turns=%d bank=%d" % [service, game.k.grade(), game.k.served, game.k.total, game.k.walked, turns, game.cash])
+		print("INPUT SERVICE %d grade=%s served=%d/%d walked=%d turns=%d bank=%d event=%s" % [service, game.k.grade(), game.k.served, game.k.total, game.k.walked, turns, game.cash, game.k.event])
 		await shot("service_%d" % service)
-		if service == 4:
+		if service == service_limit:
 			break
 		game.find_child("ShopButton", true, false).pressed.emit()
 		await process_frame
@@ -82,7 +85,28 @@ func _initialize() -> void:
 	if not game.perks.has("temp") or not game.perks.has("tray"):
 		fail("required upgrades missing")
 		return
-	print("FOUR INPUT SERVICES PASS")
+	if service_limit >= 6:
+		# Start a separate saved late service with the earned shop kit, then deliberately idle.
+		var owned: Array = game.perks.duplicate()
+		root.remove_child(game)
+		game.queue_free()
+		await process_frame
+		root.get_node("Save").write({"level":6,"cash":0,"score":0,"perks":owned})
+		game = load("res://scenes/game.tscn").instantiate()
+		root.add_child(game)
+		current_scene = game
+		await process_frame
+		for turn in 80:
+			if game.over:
+				break
+			game.end_btn.pressed.emit()
+			await process_frame
+		if not game.over or game.k.walked != game.lives_max or root.get_node("Save").exists():
+			fail("late deliberate loss did not clear save")
+			return
+		print("LATE DELIBERATE LOSS PASS walked=%d/%d" % [game.k.walked,game.lives_max])
+		await shot("late_deliberate_loss")
+	print("FOUR INPUT SERVICES PASS" if service_limit == 4 else "%d INPUT SERVICES PASS" % service_limit)
 	quit(0)
 func press_text(node: Node, label: String) -> bool:
 	if node is Button and node.text == label:

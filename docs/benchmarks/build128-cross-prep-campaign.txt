@@ -1,0 +1,118 @@
+SEED 1
+INPUT SERVICE 1 grade=A+ served=3/3 walked=0 turns=8 bank=57 event=
+INPUT BOUGHT temp
+INPUT SERVICE 2 grade=A+ served=5/5 walked=0 turns=13 bank=89 event=critic
+INPUT BOUGHT tray
+INPUT BOUGHT lamps
+INPUT SERVICE 3 grade=C served=8/9 walked=1 turns=18 bank=107 event=
+INPUT BOUGHT meal
+INPUT BOUGHT tray2
+INPUT SERVICE 4 grade=C served=10/11 walked=1 turns=18 bank=112 event=vip
+INPUT SERVICE 5 grade=C served=11/13 walked=2 turns=18 bank=217 event=critic
+FAIL service 6 incomplete served=8/14 walked=3 turns=15 event=fritz
+SEED 7
+INPUT SERVICE 1 grade=A+ served=3/3 walked=0 turns=8 bank=57 event=
+INPUT BOUGHT temp
+INPUT SERVICE 2 grade=B served=4/5 walked=1 turns=19 bank=64 event=critic
+INPUT BOUGHT tray
+INPUT SERVICE 3 grade=A served=7/7 walked=0 turns=14 bank=118 event=
+INPUT BOUGHT lamps
+INPUT BOUGHT meal
+INPUT SERVICE 4 grade=A+ served=10/10 walked=0 turns=12 bank=176 event=heat
+INPUT BOUGHT tray2
+FAIL service 5 incomplete served=11/14 walked=3 turns=19 event=fritz
+SEED 13
+INPUT SERVICE 1 grade=A+ served=3/3 walked=0 turns=8 bank=57 event=
+INPUT BOUGHT temp
+INPUT SERVICE 2 grade=A+ served=5/5 walked=0 turns=16 bank=109 event=vip
+INPUT BOUGHT tray
+INPUT BOUGHT lamps
+INPUT BOUGHT meal
+INPUT SERVICE 3 grade=A+ served=9/9 walked=0 turns=13 bank=122 event=
+INPUT BOUGHT tray2
+FAIL service 4 incomplete served=9/13 walked=3 turns=16 event=heat
+SEED 23
+INPUT SERVICE 1 grade=A+ served=3/3 walked=0 turns=8 bank=57 event=
+INPUT BOUGHT temp
+INPUT SERVICE 2 grade=A+ served=5/5 walked=0 turns=18 bank=81 event=critic
+INPUT BOUGHT tray
+INPUT BOUGHT lamps
+FAIL service 3 incomplete served=6/9 walked=3 turns=17 event=
+SEED 55
+INPUT SERVICE 1 grade=A+ served=3/3 walked=0 turns=8 bank=57 event=
+INPUT BOUGHT temp
+INPUT SERVICE 2 grade=A+ served=5/5 walked=0 turns=12 bank=90 event=critic
+INPUT BOUGHT tray
+INPUT BOUGHT lamps
+INPUT SERVICE 3 grade=A+ served=9/9 walked=0 turns=15 bank=135 event=
+INPUT BOUGHT meal
+INPUT BOUGHT tray2
+INPUT SERVICE 4 grade=B served=13/13 walked=0 turns=17 bank=149 event=tour
+FAIL service 5 incomplete served=10/15 walked=3 turns=17 event=tour
+SEED 71
+INPUT SERVICE 1 grade=A+ served=3/3 walked=0 turns=8 bank=57 event=
+INPUT BOUGHT temp
+INPUT SERVICE 2 grade=A+ served=5/5 walked=0 turns=14 bank=87 event=critic
+INPUT BOUGHT tray
+INPUT BOUGHT lamps
+INPUT SERVICE 3 grade=B served=9/9 walked=0 turns=17 bank=110 event=
+INPUT BOUGHT meal
+INPUT BOUGHT tray2
+INPUT SERVICE 4 grade=A+ served=11/11 walked=0 turns=14 bank=144 event=critic
+FAIL service 5 incomplete served=6/15 walked=3 turns=15 event=heat
+SEED 99
+INPUT SERVICE 1 grade=A+ served=3/3 walked=0 turns=8 bank=57 event=
+INPUT BOUGHT temp
+INPUT SERVICE 2 grade=A+ served=5/5 walked=0 turns=16 bank=106 event=vip
+INPUT BOUGHT tray
+INPUT BOUGHT lamps
+INPUT BOUGHT meal
+INPUT SERVICE 3 grade=A served=9/9 walked=0 turns=17 bank=100 event=
+INPUT BOUGHT tray2
+FAIL service 4 incomplete served=8/12 walked=3 turns=18 event=party
+SEED 202
+INPUT SERVICE 1 grade=A+ served=3/3 walked=0 turns=8 bank=57 event=
+INPUT BOUGHT temp
+INPUT SERVICE 2 grade=A+ served=5/5 walked=0 turns=15 bank=101 event=vip
+INPUT BOUGHT tray
+INPUT BOUGHT lamps
+INPUT SERVICE 3 grade=B served=9/9 walked=0 turns=15 bank=122 event=
+INPUT BOUGHT meal
+INPUT BOUGHT tray2
+INPUT SERVICE 4 grade=A served=11/11 walked=0 turns=18 bank=156 event=vip
+INPUT SERVICE 5 grade=C served=13/14 walked=1 turns=19 bank=256 event=fritz
+INPUT SERVICE 6 grade=A+ served=15/15 walked=0 turns=15 bank=412 event=heat
+LATE DELIBERATE LOSS PASS walked=3/3
+6 INPUT SERVICES PASS
+SEED 404
+INPUT SERVICE 1 grade=A+ served=3/3 walked=0 turns=8 bank=57 event=
+INPUT BOUGHT temp
+INPUT SERVICE 2 grade=A+ served=5/5 walked=0 turns=13 bank=107 event=vip
+INPUT BOUGHT tray
+INPUT BOUGHT lamps
+INPUT BOUGHT meal
+INPUT SERVICE 3 grade=D served=7/9 walked=2 turns=17 bank=78 event=
+INPUT BOUGHT tray2
+INPUT SERVICE 4 grade=A+ served=9/9 walked=0 turns=15 bank=128 event=critic
+FAIL service 5 incomplete served=9/13 walked=3 turns=18 event=prep
+SEED 456
+INPUT SERVICE 1 grade=A+ served=3/3 walked=0 turns=8 bank=57 event=
+INPUT BOUGHT temp
+INPUT SERVICE 2 grade=A+ served=5/5 walked=0 turns=15 bank=104 event=vip
+INPUT BOUGHT tray
+INPUT BOUGHT lamps
+INPUT SERVICE 3 grade=D served=7/9 walked=2 turns=18 bank=98 event=
+INPUT BOUGHT meal
+INPUT SERVICE 4 grade=A+ served=9/9 walked=0 turns=17 bank=180 event=prep
+INPUT BOUGHT tray2
+FAIL service 5 incomplete served=8/13 walked=3 turns=18 event=party
+SEED 777
+INPUT SERVICE 1 grade=A+ served=3/3 walked=0 turns=8 bank=57 event=
+INPUT BOUGHT temp
+INPUT SERVICE 2 grade=A+ served=5/5 walked=0 turns=15 bank=102 event=vip
+INPUT BOUGHT tray
+INPUT BOUGHT lamps
+INPUT SERVICE 3 grade=A+ served=9/9 walked=0 turns=16 bank=151 event=
+INPUT BOUGHT meal
+INPUT BOUGHT tray2
+FAIL service 4 incomplete served=7/13 walked=3 turns=17 event=party
