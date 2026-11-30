@@ -414,7 +414,7 @@ func _run() -> void:
 	var perk_probe: Array = game.find_children("Perk_*", "", true, false)
 	if not perk_probe.is_empty():
 		for ch in perk_probe[0].get_parent().get_children():
-			if ch is Label and String(ch.text).begins_with("LEVEL UP"):
+			if ch is Label and String(ch.text).begins_with("PERK REWARD"):
 				lvl_head = ch.text
 	var who: String = game.levelup
 	var perk_bs: Array = game.find_children("Perk_*", "", true, false)
@@ -424,7 +424,7 @@ func _run() -> void:
 	if not perk_bs.is_empty():
 		await _click_node(perk_bs[0])
 	await _frames(5)
-	_check(lvl_head == "LEVEL UP: " + who and who != "" and perk_bs.size() == 3 and lv_saved and (game.cook_perks.get(who, []) as Array).has(pid)
+	_check(lvl_head == "PERK REWARD: " + who and who != "" and perk_bs.size() == 3 and lv_saved and (game.cook_perks.get(who, []) as Array).has(pid)
 		and game.k.crew.any(func(cr): return cr.name == who and (cr.perks as Array).has(pid)) and game.levelup == "",
 		"LEVELUP PASS (%s levelled up, picked %s of %d, it rides into service 2, the pick was saved) [%s %s %s %s %s]" % [who, pid, perk_bs.size(),
 			lvl_head, lv_saved, str(game.cook_perks), game.k.crew.map(func(cr): return cr.perks), game.levelup])

@@ -1403,7 +1403,11 @@ func test_guided_forecasts() -> void:
 	check(g.guide_step() == 0 and g.guide_target() == "ACT", "opening highlights FIRE")
 	check(g.dish_turns(k.tickets[0], k.tickets[0].items[0]) == 2, "burger forecast two turns")
 	k.fire(0)
-	check(g.guide_step() == 1 and g.guide_target() == "END", "after fire, highlight END TURN")
+	check(g.guide_step() == 1 and g.guide_target() == "COOK" and g.guide_cue().contains("FIRE"), "after fire, guide available fry cook")
+	var mo_ap: int = k.crew[1].ap
+	k.crew[1].ap = 0
+	check(g.guide_target() == "END" and not g.guide_cue().contains("PLATE"), "only when no ready work, highlight END TURN without promising PLATE")
+	k.crew[1].ap = mo_ap
 	k.end_turn()
 	check(g.dish_turns(k.tickets[0], k.tickets[0].items[0]) == 1, "forecast counts remaining cook time")
 	k.end_turn()
@@ -1497,7 +1501,7 @@ func test_occupied_queue_and_expired_forecasts() -> void:
 	k.start(1)
 	g.k = k
 	k.fire(0)
-	check(g.occupied_status(0) == "OCCUPIED", "occupied pan without queue")
+	check(g.occupied_status(0) == "PAN BUSY", "occupied pan without queue")
 	k.tickets.append({"id": 992, "table": 12, "time": 1, "items": [{"dish": k.pans[0].dish, "state": "wait"}]})
 	check(g.occupied_status(0) == "1 QUEUED (1 SAME)", "same dish queued behind occupied pan")
 	k.walked = k.walk_limit - 1

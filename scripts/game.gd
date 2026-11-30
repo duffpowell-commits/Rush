@@ -1044,11 +1044,11 @@ func open_levelup() -> void:
 	var box := UI.sheet(self)
 	MenuArt.diner_sheet(box)
 	_lvl_box = box   # its own handle: a pause on top swaps sheet_box (like the twist card)
-	var head := UI.label("LEVEL UP: %s" % nm, 34, UI.ACCENT)
+	var head := UI.label("PERK REWARD: %s" % nm, 34, UI.ACCENT)
 	head.name = "LevelUp"
 	box.add_child(head)
 	var have: Array = cook_perks.get(nm, [])
-	var sub := UI.label("LV %d  |  %d XP  |  %s\nMost productive last service. Pick a perk%s" % [have.size() + 1, int(cook_xp.get(nm, 0)), Kitchen.cook_role(have),
+	var sub := UI.label("LV %d → %d  |  %d XP  |  %s\nPick a perk to gain a level%s" % [have.size() + 1, have.size() + 2, int(cook_xp.get(nm, 0)), Kitchen.cook_role(have),
 		(". Has: " + ", ".join(have.map(func(id): return Kitchen.PERKS[id][0]))) if not have.is_empty() else "."], 20, UI.DIM)
 	sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	box.add_child(sub)
@@ -1247,7 +1247,7 @@ func _coach_steps() -> Array:
 		["switch", "TAP COOK, THEN STATION", func(): return k.turn >= 1 and k.crew.size() > 1 and not k.crew[1].out,
 			func(): return sel != 0 or k.crew.size() < 2 or k.crew[1].out],
 		# Fresh-player review: the action dots over each cook were never noticed. After the first END TURN.
-		["dots", "NUMBER = MOVES LEFT", func(): return k.turn >= 1,
+		["dots", "AP = MOVES LEFT", func(): return k.turn >= 1,
 			func(): return k.turn >= 2 or k.crew.any(func(c): return not c.out and c.ap <= 0)],
 		["plate", "UP! TAP PLATE", func(): return k.pans.any(func(p): return not p.is_empty() and p.left <= 0),
 			func(): return not k.window.is_empty() or k.served > 0],
@@ -1356,23 +1356,52 @@ func guide_step() -> int:
 	return 4
 
 
+## Pick a cook who can perform the next step now, or reach it with enough AP to act.
+func guide_work_actor() -> int:
+	var order := guide_order()
+	var step := guide_step()
+	if order.is_empty() or step >= 2:
+		return -1
+	var st: int = order.station
+	var pan: Dictionary = k.pans[st]
+	var needed := "PLATE" if not pan.is_empty() else "FIRE"
+	var candidates: Array[int] = [sel]
+	for c in k.crew.size():
+		if c != sel:
+			candidates.append(c)
+	# A dish cooking does not mean the whole line must wait: point to a
+	# different cook's available productive action while its timer counts down.
+	if not pan.is_empty() and pan.left > 0:
+		for c in candidates:
+			if k.action_here(c, false) in ["FIRE", "PLATE", "PREP"]:
+				return c
+		return -1
+	for c in candidates:
+		if k.crew[c].at == st and k.action_here(c, false) == needed:
+			return c
+		if _can_walk(c, st) and k.crew[c].ap - k.move_cost(c, st) >= (0 if k.is_free(c, needed) else 1):
+			return c
+	return -1
+
+
+func guide_actor() -> int:
+	return guide_pass_actor() if guide_step() >= 2 else guide_work_actor()
+
+
 func guide_target() -> String:
 	var order := guide_order()
 	if order.is_empty():
 		return ""
 	var step := guide_step()
-	if guide_runner() >= 0:
-		return "ACT" if guide_runner() == sel else "COOK"
-	if step == 2 and guide_pass_actor() >= 0:
-		return "PASS" if guide_pass_actor() == sel else "COOK"
-	var st: int = order.station if step < 2 else Kitchen.PASS_IX
-	if step == 1 and dish_turns(order.ticket, order.item) > 0:
+	var actor := guide_actor()
+	if actor < 0:
 		return "END"
-	if k.crew[sel].at != st:
-		return Kitchen.STATIONS[st] if k.can_act(sel, "MOVE") and k.move_cost(sel, st) <= k.crew[sel].ap else "END"
-	var needed: String = ["FIRE", "PLATE", "RUN", "RUN"][step]
-	var actual := k.action_here(sel, false)
-	return "ACT" if actual == needed or (step == 0 and actual == "PLATE") else "END"
+	if actor != sel:
+		return "COOK"
+	var st: int = order.station if step < 2 else Kitchen.PASS_IX
+	if step < 2 and not k.pans[st].is_empty() and k.pans[st].left > 0:
+		return "ACT" # the alternate action is already at this cook's station
+	return "ACT" if k.crew[sel].at == st else Kitchen.STATIONS[st]
 
 
 ## Text names the exact next tap even without color; size follows the accessibility setting.
@@ -1382,14 +1411,27 @@ func guide_cue() -> String:
 		return ""
 	var step := guide_step()
 	var target := guide_target()
-	var verb: String = ["FIRE", "PLATE", "WALK TO PASS", "RUN"][step]
 	var runner := guide_runner()
 	if runner >= 0:
 		return ("4/4 %s: TAP RUN" if runner == sel else "4/4 TAP %s, THEN RUN") % k.crew[runner].name
+	var actor := guide_actor()
+	if step < 2:
+		var pan: Dictionary = k.pans[order.station]
+		if not pan.is_empty() and pan.left > 0:
+			if target == "COOK":
+				return "%d/4 COOKING: TAP %s, THEN %s" % [step + 1, k.crew[actor].name, k.action_here(actor, false)]
+			if target == "ACT":
+				return "%d/4 COOKING: TAP %s" % [step + 1, k.action_here(actor, false)]
+			return "%d/4 COOKING %dT: TAP END TURN" % [step + 1, pan.left]
+		var verb := "PLATE" if not pan.is_empty() else "FIRE"
+		if target == "COOK":
+			return "%d/4 TAP %s, THEN %s" % [step + 1, k.crew[actor].name, verb if k.crew[actor].at == order.station else Kitchen.STATIONS[order.station]]
+		if target == "END":
+			return "%d/4 NEED MOVES: TAP END TURN" % (step + 1)
+		return "%d/4 %s T%d: TAP %s" % [step + 1, verb, order.ticket.table, verb if target == "ACT" else target]
 	if target == "COOK":
-		return "3/4 TAP %s, THEN PASS" % k.crew[guide_pass_actor()].name
-	var tap := k.action_here(sel, false) if target == "ACT" else ("END TURN" if target == "END" else target)
-	return "%d/4 %s T%d: TAP %s" % [step + 1, verb, order.ticket.table, tap]
+		return "3/4 TAP %s, THEN PASS" % k.crew[actor].name
+	return "3/4 WALK TO PASS: TAP %s" % ("END TURN" if target == "END" else target)
 
 
 func guide_font_size(font: Font, width: float) -> int:
@@ -1662,6 +1704,7 @@ var _pointer := -2  # -2 none, -1 mouse, >=0 touch index
 var _press_pos := Vector2.ZERO
 var _drag_pos := Vector2.ZERO
 var _press_cook := -1
+var _press_cook_zone := false
 var _press_rail := false
 var _dragging := false
 
@@ -1725,6 +1768,7 @@ func _begin_gesture(id: int, p: Vector2) -> void:
 	_press_pos = p
 	_drag_pos = p
 	_press_cook = cook_at(p)
+	_press_cook_zone = cook_zone(p)
 	_press_rail = p.y >= _rail_y() and p.y < ticket_rect(0).end.y
 
 
@@ -1742,6 +1786,7 @@ func _end_gesture(id: int, p: Vector2) -> void:
 		return
 	_move_gesture(id, p)
 	var c := _press_cook
+	var press_cook_zone := _press_cook_zone
 	var dragged := _dragging
 	var delta := p - _press_pos
 	var swipe := _press_rail and absf(delta.x) >= 45.0 and absf(delta.x) > absf(delta.y)
@@ -1767,7 +1812,7 @@ func _end_gesture(id: int, p: Vector2) -> void:
 	elif short_tap:
 		if c >= 0 and not k.crew[c].out:
 			_select_cook(c)
-		elif cook_at(p) < 0 and (end_station < 0 or start_station == end_station):
+		elif not press_cook_zone and not cook_zone(p) and (end_station < 0 or start_station == end_station):
 			tap(p)
 
 
@@ -1832,6 +1877,14 @@ func cook_nameplate(c: int) -> String:
 	return "%s L%d %s%s" % [cr.name, (cr.perks as Array).size() + 1, "TO " if moving else "/ ", Kitchen.STATIONS[cr.at]]
 
 
+# A small buffer around portraits absorbs ambiguous gaps instead of issuing a walk.
+func cook_zone(p: Vector2) -> bool:
+	for c in k.crew.size():
+		if not k.crew[c].out and Rect2(cook_visual_pos(c) - Vector2(62, 55), Vector2(124, 123)).has_point(p):
+			return true
+	return false
+
+
 func cook_at(p: Vector2) -> int:
 	var best := -1
 	var distance := INF
@@ -1882,6 +1935,8 @@ func tap(p: Vector2) -> void:
 	var cook := cook_at(p)
 	if cook >= 0:
 		_select_cook(cook)
+		return
+	if cook_zone(p):
 		return
 	var i := station_at(p)
 	if i < 0:
@@ -2128,7 +2183,7 @@ func occupied_status(i: int) -> String:
 				count += 1
 				if it.dish == k.pans[i].dish:
 					duplicates += 1
-	return "%d QUEUED (%d SAME)" % [count, duplicates] if duplicates > 0 else ("%d QUEUED" % count if count > 0 else "OCCUPIED")
+	return "%d QUEUED (%d SAME)" % [count, duplicates] if duplicates > 0 else ("%d QUEUED" % count if count > 0 else "PAN BUSY")
 
 
 func manned(i: int) -> bool:
@@ -2352,7 +2407,7 @@ func _draw_field(f: Control) -> void:
 			# The chip takes over the name row while a cook is picked (name + cost): above it a coach hint
 			# hid it, at the foot it hid UP! / PLATE NOW (fresh-eyes PR #30).
 			var nm: String = Kitchen.STATIONS[i] + (" x2" if i < Kitchen.PASS_IX and k.batch_at(i) == 2 else "")
-			var wl := _fit(font, "TOO FAR" if far else ("FREE STEP" if cost == 0 else "WALK %d" % cost), "FAR" if far else ("FREE" if cost == 0 else "W%d" % cost), r.size.x - 8, 13)
+			var wl := _fit(font, "TOO FAR" if far else ("FREE STEP" if cost == 0 else "WALK %d AP" % cost), "FAR" if far else ("FREE" if cost == 0 else "%d AP" % cost), r.size.x - 8, 13)
 			var chip := Rect2(r.position.x + 3, r.position.y + 3, r.size.x - 6, 36)   # two lines: the name, then the cost
 			var tone_c: Color = UI.key("bad") if far else UI.key("info")
 			f.draw_rect(chip, Color(0.03, 0.04, 0.06, 0.92))
@@ -2379,7 +2434,7 @@ func _draw_field(f: Control) -> void:
 			f.draw_string(font, pos + Vector2(-COOK_R - 20, -2), cr.name, HORIZONTAL_ALIGNMENT_CENTER, COOK_R * 2 + 40, UI.font_size(15), UI.DIM)
 			f.draw_string(font, pos + Vector2(-COOK_R - 20, 16), "QUIT", HORIZONTAL_ALIGNMENT_CENTER, COOK_R * 2 + 40, UI.font_size(15), UI.key("bad"))
 			continue
-		if c == sel or (guide_target() == "COOK" and c == guide_pass_actor()):
+		if c == sel or (guide_target() == "COOK" and c == guide_actor()):
 			f.draw_arc(pos, COOK_R + 7.0, 0.0, TAU, 48, UI.ACCENT, 4.0)
 			f.draw_rect(Rect2(pos - Vector2(39, 54), Vector2(78, 104)), UI.ACCENT, false, 2.0)
 		var near_cap: bool = cr.stress >= k.stress_cap - 2   # 8.5 plan #3: the face itself warns, not just the meter

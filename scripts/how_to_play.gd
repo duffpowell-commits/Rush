@@ -7,8 +7,8 @@ const MenuArt = preload("res://scripts/menu_art.gd")
 
 const STEPS := [
 	["dish_burger", "Tickets are the enemy. Each one has a clock. Get its food out before it hits zero."],
-	["cook_dev", "Tap a cook, then a station, to walk there. Use the big action button to cook. You can also drag a cook to a station to walk there. Moves and jobs cost actions; long walks cost at most 2."],
-	["station_grill", "At a station, FIRE starts the next dish. When the pan is done, PLATE it."],
+	["cook_dev", "Tap a cook, then a station, to walk there. Use the big action button to cook. You can also drag a cook to a station to walk there. AP means action points (moves left). Walking costs the AP shown on the station, up to 2; jobs usually cost 1 AP."],
+	["station_grill", "At a station, FIRE starts the next dish. PAN BUSY means food is already cooking; queued dishes wait until the pan is cleared. When it says UP!, PLATE it."],
 	["station_pass", "Plates wait on the pass. Any cook at the PASS can RUN one to its table. Trays in the SHOP carry more."],
 	["cook_mo", "END TURN and every clock ticks a minute. Hot work adds stress. Max stress and that cook walks out."],
 	["dish_steak", "Walk 3 tables in one service and the night is over. Clear the service to get a grade: tables out, speed and clean pans all count."],

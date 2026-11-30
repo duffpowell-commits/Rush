@@ -29,6 +29,8 @@ jobs:
       contents: write            # main only: the 15 s gameplay clip goes to the dev release
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - name: Install Godot
         run: |
           curl -sSL -o godot.zip https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/Godot_v${GODOT_VERSION}_linux.x86_64.zip
@@ -78,6 +80,20 @@ jobs:
             grep -q '^LAUNCH SAVE PASS$' "launch-$size.log"
             ! grep -qE '^FAIL|SCRIPT ERROR' "launch-$size.log"
           done
+      - name: Build 128 guidance and ambiguous input regression
+        run: |
+          set -euo pipefail
+          export XDG_DATA_HOME=$(mktemp -d)
+          timeout 120 xvfb-run -a -s "-screen 0 1080x1920x24" godot --path . --rendering-driver opengl3 --resolution 390x780 --script tests/build128_followup.gd -- --shots="$PWD/renders/build128-followup" 2>&1 | tee followup.log
+          grep -q '^BUILD128 FOLLOWUP PASS$' followup.log
+          ! grep -qE '^FAIL|SCRIPT ERROR' followup.log
+      - name: Four services with input handlers and real shop upgrades
+        run: |
+          set -euo pipefail
+          export XDG_DATA_HOME=$(mktemp -d)
+          timeout 120 xvfb-run -a -s "-screen 0 1080x1920x24" godot --path . --rendering-driver opengl3 --resolution 390x780 --script tests/four_service_inputs.gd -- --shots="$PWD/renders/four-services" 2>&1 | tee four-services.log
+          grep -q '^FOUR INPUT SERVICES PASS$' four-services.log
+          ! grep -qE '^FAIL|SCRIPT ERROR' four-services.log
       - name: Three services and deliberate loss
         run: |
           set -euo pipefail
@@ -111,6 +127,8 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -148,7 +166,8 @@ jobs:
           SLUG=$(echo "$REPO_NAME" | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9')
           case "$SLUG" in [0-9]*) SLUG="g$SLUG";; esac
           TITLE=$(sed -n 's/^config\/name="\(.*\)"/\1/p' project.godot)
-          echo "${GITHUB_SHA::7} $(date -u +%Y-%m-%d) #${{ github.run_number }}" > build.txt
+          echo "$(git rev-parse --short=7 HEAD) $(date -u +%Y-%m-%d) #${{ github.run_number }}" > build.txt
+          git rev-parse HEAD > candidate-sha.txt
           echo "${{ github.run_number }}" > build_code.txt
           echo "$GITHUB_REPOSITORY" > repo.txt
           sed -i "s/^version\/code=.*/version\/code=${{ github.run_number }}/; s/^version\/name=.*/version\/name=\"0.1.${{ github.run_number }}\"/" export_presets.cfg
@@ -171,6 +190,9 @@ jobs:
       - name: Check the APK can update itself
         run: |
           AAPT=$(ls -d $ANDROID_HOME/build-tools/*/ | sort -V | tail -1)aapt
+          APKSIGNER=$(ls -d $ANDROID_HOME/build-tools/*/ | sort -V | tail -1)apksigner
+          "$APKSIGNER" verify --print-certs build/android/$APK
+          sha256sum build/android/$APK | tee apk-sha256.txt
           $AAPT dump badging build/android/$APK | grep -E "^package:"
           $AAPT dump permissions build/android/$APK | tee perms.txt
           grep -q "REQUEST_INSTALL_PACKAGES" perms.txt
@@ -181,6 +203,12 @@ jobs:
         with:
           name: apk
           path: build/android/${{ env.APK }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: candidate-provenance
+          path: |
+            candidate-sha.txt
+            apk-sha256.txt
       - name: Publish to the "dev" release (main only)
         # One fixed release: Releases -> dev -> tap the APK. version.json goes up LAST so a
         # phone never sees a build number before its APK is there.
