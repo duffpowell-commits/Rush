@@ -21,6 +21,9 @@ func _initialize() -> void:
 	var before: int = game.k.crew[1].ap
 	await touch(mo, mo)
 	check(game.sel == 1 and game.k.crew[1].ap == before, "short touch selects only")
+	var grill_top: Vector2 = game.station_rect(0).position + Vector2(game.station_rect(0).size.x / 2, 0)
+	await touch(grill_top - Vector2(0, 6), grill_top + Vector2(0, 6))
+	check(game.k.crew[1].ap == before and game.k.crew[1].at != 0, "short drift from outside station does not move")
 	await touch(grill, grill)
 	check(game.sel == 1 and game.k.crew[1].at == 0 and game.k.crew[1].ap == before - 1, "occupied destination spends one AP")
 	await touch(grill, grill)
@@ -114,6 +117,35 @@ func _initialize() -> void:
 	await frames(4)
 	check(game.occupied_status(0) == "1 QUEUED (1 SAME)", "occupied station identifies queued duplicate")
 	await shot("occupied_queue_huge")
+	# Concurrent warning and feedback/caption must not obscure the controls or each other.
+	var settings := root.get_node("Settings")
+	var subs := root.get_node("Subs")
+	for mode in ["normal", "contrast", "large", "contrast_large", "huge", "contrast_huge"]:
+		settings.set_value("text_size", 3 if mode.ends_with("huge") else (2 if mode.ends_with("large") else 1))
+		settings.set_value("high_contrast", mode.begins_with("contrast"))
+		settings.set_value("subtitles", true)
+		await frames(3)
+		game.k.pans[0].left = 0
+		game.k.pans[0].sat = game.k.burn_limit(game.k.pans[0])
+		game.k.breaks = 0
+		game.k.crew[0].stress = game.k.stress_cap - 1
+		game.k.crew[0].acted = true
+		game._after_move()
+		game._fx_text(Vector2.ZERO, "TABLE OUT!", game.UI.ACCENT)
+		subs.clear()
+		subs.cue("[Pan crackles — burned]")
+		await frames(3)
+		check(game.burn_warning.visible and game.burn_warning.text.contains("GRILL") and game.end_btn.text.contains("QUIT"), mode + " independent burn and quit warnings")
+		check(game.feedback.text == "TABLE OUT!" and subs.showing() == "Pan crackles — burned", mode + " feedback and polished caption both visible")
+		var rects: Array[Rect2] = [game.feedback.get_global_rect(), game.burn_warning.get_global_rect(), subs._bg.get_global_rect(), game.act_btn.get_global_rect(), game.rush_btn.get_global_rect(), game.end_btn.get_global_rect()]
+		check(game.burn_warning.get_global_rect().end.y <= game.station_rect(0).position.y + 0.1, mode + " warning clears station controls")
+		for i in 3:
+			for j in range(i + 1, rects.size()):
+				check(not rects[i].intersects(rects[j]), mode + " separated message/control %d/%d" % [i, j])
+		await shot("feedback_" + mode)
+		settings.set_value("subtitles", false)
+		await frames(2)
+		check(subs.showing().is_empty() and game.burn_warning.visible, mode + " captions optional; warning stays")
 	print("MOBILE TOUCH PASS %s" % str(root.size) if failures == 0 else "MOBILE TOUCH FAIL %d" % failures)
 	quit(0 if failures == 0 else 1)
 
