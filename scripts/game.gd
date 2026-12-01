@@ -750,7 +750,15 @@ func _end_pressed() -> void:
 			else ("%s TAKES 5" % brk[0] if not brk.is_empty() else "")
 		end_btn.text = ("BURNS! TAP AGAIN\n" + other) if other != "" else "BURNS! TAP\nAGAIN TO END"
 		fit_button_text(end_btn, Vector2(176, 96), 24)
-		_fx_text(end_btn.get_global_rect().get_center() - Vector2(0, 70), "PLATE IT FIRST?", UI.key("bad"), 24)
+		# Blitzo build 151: the warning was a 24 px flash by END TURN and went unseen. Put it on the pan that
+		# burns, bigger, and keep it up longer.
+		for i in k.pans.size():
+			var bp: Dictionary = k.pans[i]
+			if not bp.is_empty() and bp.left <= 0 and bp.sat >= k.burn_limit(bp):
+				_fx_text(station_rect(i).get_center() - Vector2(0, 30), "PLATE IT FIRST?", UI.key("bad"), 30)
+				fx.back().life = 2.5
+				_fx_ring(station_rect(i).get_center(), UI.key("bad"), 70.0)
+				break
 		get_node("/root/Audio").sfx("bad")
 		return
 	end_turn()
@@ -1044,7 +1052,7 @@ var _shop_opened := false   # the SHOP button says NEW! until it's opened after 
 ## Spend banked tips on upgrades for the rest of tonight. Each one is bought once.
 func open_shop(welcome := false, bought := "", paid := 0) -> void:
 	_shop_opened = true
-	var box := UI.sheet(self, 500)
+	var box := UI.sheet(self, SHOP_W)
 	MenuArt.diner_sheet(box)
 	box.add_child(UI.label("KITCHEN SHOP", 30, UI.ACCENT))
 	var bank := UI.label("Bank: $%d. Upgrades do not add tables." % cash, 20, UI.DIM)
@@ -1119,6 +1127,10 @@ func open_shop(welcome := false, bought := "", paid := 0) -> void:
 	box.add_child(UI.button("DONE", func(): UI.close_sheet(box)))
 
 
+const SHOP_W := 500            # the shop sheet's width, shared by open_shop and _bank_height
+const SHOP_TEXT_INSET := 40.0  # sheet panel + diner frame margins: the bank label's wrap width is SHOP_W minus this
+
+
 ## The shop's bank line height: the taller of the plain bank text and a BOUGHT stamp, wrapped at the sheet's
 ## width at the current text size, so a buy never makes the panel jump (Blitzo builds 145-150, LARGE/HUGE too).
 func _bank_height(bank: Label) -> float:
@@ -1130,7 +1142,7 @@ func _bank_height(bank: Label) -> float:
 	if not perks.has("temp"):
 		plain += "\nNext: %d tickets, %d cooks. THIRD COOK helps." % [tickets_for(level), 2]
 	var stamp := "BOUGHT: ENTREE TRAY  -$999\nBank: $9999"
-	var width := 500.0 - 40.0
+	var width := bank.size.x if bank.size.x > 0.0 else SHOP_W - SHOP_TEXT_INSET   # the live wrap width once laid out
 	var h := 0.0
 	for t in [plain, stamp, bank.text]:
 		h = maxf(h, font.get_multiline_string_size(t, HORIZONTAL_ALIGNMENT_CENTER, width, fs).y)
@@ -2284,7 +2296,8 @@ func _end_gesture(id: int, p: Vector2) -> void:
 				_undo = before
 				_after_move()
 				return
-		_after_move()   # a drag that didn't move anyone still clears an armed END TURN confirm (Blitzo build 150)
+		if _end_armed:   # a drag that moved nobody clears an armed END TURN confirm (Blitzo builds 150-151: only then,
+			_refresh_hud()   # and only the HUD: no save, no music, no guide step beyond what any refresh does)
 	elif short_tap:
 		if c >= 0 and not k.crew[c].out:
 			_select_cook(c)

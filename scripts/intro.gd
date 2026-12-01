@@ -105,7 +105,14 @@ func done() -> void:
 	var t := Timer.new()   # a child timer: freed with the intro, so it never fires after we've left
 	t.one_shot = true
 	t.wait_time = 6.0
-	t.timeout.connect(func(): get_tree().change_scene_to_file("res://scenes/title.tscn"))
+	t.timeout.connect(func():
+		# Blitzo build 151: a slow first web load is still a load. Only force the title when the loader
+		# isn't working on it any more (it failed, or never started); otherwise check again later.
+		var ld: Node = get_node("/root/Loader")
+		if ld.busy() and ResourceLoader.load_threaded_get_status("res://scenes/title.tscn") == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+			t.start()
+			return
+		get_tree().change_scene_to_file("res://scenes/title.tscn"))
 	add_child(t)
 	t.start()
 

@@ -83,6 +83,9 @@ func _initialize() -> void:
 	await settle()
 	check(k.turn == turn_before, "first END TURN press did not end the turn")
 	check(game.end_btn.text.contains("AGAIN"), "END TURN asks for a second tap: " + game.end_btn.text.replace("\n", " "))
+	var warn_fx: Array = game.fx.filter(func(e): return e.kind == "text" and e.text == "PLATE IT FIRST?")
+	check(not warn_fx.is_empty() and game.station_rect(pan_ix).grow(40).has_point(warn_fx[0].pos) and warn_fx[0].life >= 2.0,
+		"PLATE IT FIRST? sits on the burning pan and stays up (Blitzo build 151)")
 	await shot("end_confirm")
 	game.end_btn.pressed.emit()
 	await settle()
