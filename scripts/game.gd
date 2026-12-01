@@ -408,7 +408,7 @@ func _refresh_hud() -> void:
 			act_btn.text += ": TOO LATE"
 	elif a == "PREP":   # what it pulls, and for which table
 		var pp := k.prep_pick(k.crew[sel].at, pick_tid)
-		act_btn.text = "PREP %s T%d" % [Kitchen.prep_name(pp.item), pp.t.table]
+		act_btn.text = "%s\nT%d %s > %s" % [prep_words(pp.item), pp.t.table, pp.item.dish, Kitchen.station_of(pp.item.dish)]
 
 	elif a == "RUN" and k.tray > 1:   # a tray: say how many plates go out on this one action
 		var n := mini(k.tray, k.window.size() + (0 if k.crew[sel].hand.is_empty() else 1))
@@ -1575,8 +1575,14 @@ func cross_prep_cue() -> String:
 		# Say so while the picked cook stands there, so the cue never contradicts the button.
 		if sel >= 0 and sel < k.crew.size() and not k.crew[sel].out and k.crew[sel].at == src and k.action_here(sel, false) == "FIRE":
 			return "T%d %s: %s FIRES FIRST, THEN PREP" % [order.t.table, it.dish, Kitchen.STATIONS[src]]
-		return "T%d %s: PREP %s, THEN FIRE %s" % [order.t.table, it.dish, Kitchen.STATIONS[src], dest]
-	return "T%d %s: PREPPED, NOW FIRE %s" % [order.t.table, it.dish, dest]
+		return "T%d %s: %s, THEN FIRE AT %s" % [order.t.table, it.dish, prep_words(it), dest]
+	return "T%d %s: %s READY, NOW FIRE AT %s" % [order.t.table, it.dish, str(Kitchen.PREP_FOR.get(it.dish, ["", "PREP"])[1]), dest]
+
+
+## One way to say a cross-prep dish everywhere (Dec 1, Duff): the ingredient, where it's prepped,
+## and (on tickets, in the title) where the dish fires. "PREP BLUE CHEESE AT COLD".
+func prep_words(it: Dictionary) -> String:
+	return "PREP %s AT %s" % [Kitchen.prep_name(it), Kitchen.STATIONS[int(it.needs)]] if it.has("needs") else ""
 
 
 func cross_prep_station() -> int:
@@ -1765,8 +1771,11 @@ func ticket_accessibility_layout(r: Rect2, t: Dictionary) -> Array:
 		var y: float = r.position.y + DISH_ROW0 + n * dish_row_height()
 		var title: String = it.dish + (" %dT" % dish_turns(t, it) if not service_ended() and it.state in ["wait", "cooking"] else "")
 		var sub: String = {"wait": "at " + Kitchen.station_of(it.dish), "cooking": "cooking", "carried": "on the pass", "served": "served"}[it.state]
-		if it.state == "wait" and it.has("needs"):
-			sub = "PREP AT " + Kitchen.STATIONS[int(it.needs)]
+		if it.state == "wait" and (it.has("needs") or it.get("prepped", false)):
+			# Dec 1 (Duff): ingredient, its station and the dish's station on the card. Two lines: one won't
+			# fit a 122 px card above 8 px. The title carries where it fires; the line under it, the prep.
+			title += " >" + Kitchen.station_of(it.dish)
+			sub = ("%s: %s" % [Kitchen.prep_name(it), Kitchen.STATIONS[int(it.needs)]]) if it.has("needs") else "%s READY" % Kitchen.PREP_FOR[it.dish][1]
 		var title_h := 21.0 + rail_extra() / 6.0
 		lines.append(ticket_text_line("dish", title, Rect2(r.position.x + 6, y, r.size.x - 12, title_h), 15, n))
 		lines.append(ticket_text_line("state", sub, Rect2(r.position.x + 6, y + title_h, r.size.x - 12, dish_row_height() - title_h), 12, n))
@@ -2185,7 +2194,7 @@ func open_rail() -> void:
 		var t: Dictionary = orders[i]
 		var parts: Array[String] = []
 		for it in t.items:
-			parts.append("%s (%dT) — %s" % [it.dish, dish_turns(t, it), ("PREP " + Kitchen.STATIONS[int(it.needs)] if it.has("needs") else Kitchen.station_of(it.dish)) if it.state == "wait" else ("ON PASS" if it.state == "carried" else it.state.to_upper())])
+			parts.append("%s (%dT) — %s" % [it.dish, dish_turns(t, it), ((prep_words(it) + " > " + Kitchen.station_of(it.dish)) if it.has("needs") else Kitchen.station_of(it.dish)) if it.state == "wait" else ("ON PASS" if it.state == "carried" else it.state.to_upper())])
 		var b := UI.button("T%d  |  %d MIN%s\n%s" % [t.table, t.time, ("  URGENT" if t.time <= 2 else "") + ("  VIP" if t.get("vip", false) else ("  BIG" if t.big else "")), "\n".join(parts) + ("\nCOOK TOTAL %dT" % ticket_cook_total(t) if t.big else "")], func():
 			pick_tid = t.id
 			pick_ix = -1

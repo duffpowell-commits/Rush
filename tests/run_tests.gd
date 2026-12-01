@@ -1631,3 +1631,54 @@ func test_forced_twist_pins_service_4() -> void:
 		var k := Kitchen.new()
 		k.start(4, 3, ev)
 		check(k.event == ev, "service 4 can force %s" % ev)
+
+
+## Dec 1 (Duff): one believable ingredient per dish, prepped at another station; cake takes none.
+func test_prep_pairings_per_dish() -> void:
+	var want := {"BURGER": [3, "BLUE CHEESE"], "STEAK": [3, "GARLIC BUTTER"], "PASTA": [3, "PARMESAN"], "SALAD": [0, "STEAK STRIPS"]}
+	for dish in want:
+		check(Kitchen.PREP_FOR.get(dish, []) == want[dish], "%s takes %s at %s" % [dish, want[dish][1], Kitchen.STATIONS[want[dish][0]]])
+	for dish in Kitchen.DISHES:
+		var p: int = Kitchen.prep_station(dish)
+		check(p == -1 or (p != Kitchen.DISHES[dish].st and p < Kitchen.PASS_IX), "%s is prepped at another station" % dish)
+	check(Kitchen.prep_station("CAKE") == -1 and not Kitchen.PREP_FOR.has("CAKE"), "cake needs nothing")
+	check(Kitchen.PREP_FOR.keys().filter(func(d): return "STEAK" in Kitchen.PREP_FOR[d][1]) == ["SALAD"], "only the salad takes steak")
+
+
+## Same frequency: every prep_every-th dish, and a cake's turn passes to the next dish. Forced CROSS PREP,
+## services 4-6, 120 seeds: cake never marked; marks within the old per-station count (cake's slid).
+func test_prep_frequency_kept() -> void:
+	var marked := 0
+	var slots := 0
+	var cakes := 0
+	for n in [4, 5, 6]:
+		for s in range(1, 121):
+			var k := Kitchen.new()
+			k.start(n, s, "prep")
+			var i := 0
+			for tk in k.tickets + k.incoming.map(func(inc): return inc.ticket):   # arrival order: the rail first
+				for it in tk.items:
+					i += 1
+					slots += int(i % k.prep_every == 1)
+					marked += int(it.has("needs"))
+					cakes += int(it.dish == "CAKE" and it.has("needs"))
+					if it.has("needs"):
+						check(int(it.needs) == Kitchen.prep_station(it.dish), "marked at its own pairing")
+	check(cakes == 0, "no cake ever needs prep")
+	check(marked <= slots and marked >= slots * 0.97, "prep frequency kept: %d marked of %d slots" % [marked, slots])
+
+
+## A service saved under the per-station pairings loads with each dish's own pairing; cake's is dropped.
+func test_legacy_prep_save_normalises() -> void:
+	var k := Kitchen.new()
+	k.start(4, 9)
+	var d: Dictionary = k.to_dict()
+	d.tickets = [{"id": 801, "table": 3, "time": 7, "t0": 10, "big": false, "items": [
+		{"dish": "CAKE", "state": "wait", "needs": 0}, {"dish": "STEAK", "state": "wait", "needs": 2}]},
+		{"id": 802, "table": 4, "time": 6, "t0": 6, "big": false, "items": [{"dish": "SALAD", "state": "wait", "prepped": true}]}]
+	var back := Kitchen.new()
+	check(back.from_dict(d), "legacy service loads")
+	var t: Dictionary = back.ticket(801)
+	check(not t.items[0].has("needs") and int(t.items[1].needs) == 3 and int(t.time) == 7 and int(t.t0) == 10, "cake freed, steak's prep stays at COLD (garlic butter), clocks kept")
+	check(back.ticket(802).items[0].get("prepped", false), "a prepped dish stays prepped")
+	check(Kitchen.prep_name(t.items[1]) == "GARLIC BUTTER", "steak's ingredient named")

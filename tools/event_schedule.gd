@@ -28,6 +28,8 @@ func _initialize() -> void:
 	var first_prep := {}    # first service with prep (or 0 = none through 8)
 	var digest := HashingContext.new()
 	digest.start(HashingContext.HASH_SHA256)
+	var ev_digest := HashingContext.new()   # the twist roll alone (Dec 1: per-dish prep changes deals, never rolls)
+	ev_digest.start(HashingContext.HASH_SHA256)
 	if rows:
 		print("seed,service,event,tickets,prep_dishes,deal_sha")
 	for s in range(1, seeds + 1):
@@ -56,6 +58,7 @@ func _initialize() -> void:
 				deal.append([0, t.table, t.time, t.big, items2])
 			var line := "%d,%d,%s,%d,%d,%s" % [s, level, ev, k.total, marked, JSON.stringify(deal).sha256_text().substr(0, 12)]
 			digest.update(line.to_utf8_buffer())
+			ev_digest.update(("%d,%d,%s,%d|" % [s, level, ev, k.total]).to_utf8_buffer())
 			if rows:
 				print(line)
 			if ev == "prep":
@@ -82,4 +85,5 @@ func _initialize() -> void:
 	keys.sort()
 	print("FIRST PREP SERVICE " + " ".join(keys.map(func(x): return "%s=%d" % ["none" if x == 0 else "S%d" % x, first_prep[x]])))
 	print("SCHEDULE DIGEST " + digest.finish().hex_encode())
+	print("EVENTS DIGEST " + ev_digest.finish().hex_encode())
 	quit(0)

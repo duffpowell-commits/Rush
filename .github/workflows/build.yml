@@ -96,17 +96,27 @@ jobs:
             grep -q '^BUILD130 FOLLOWUP PASS$' "followup130-$size.log"
             ! grep -qE '^FAIL|SCRIPT ERROR' "followup130-$size.log"
           done
+      - name: Dish-specific CROSS PREP pairings, forced service 4 (three sizes)
+        run: |
+          set -euo pipefail
+          for size in 360x640 390x780 960x540; do
+            export XDG_DATA_HOME=$(mktemp -d)
+            timeout 300 xvfb-run -a -s "-screen 0 1080x1920x24" godot --path . --rendering-driver opengl3 --resolution "$size" --script tests/cross_prep_pairings.gd -- --shots="$PWD/renders/cross-prep-pairings/$size" 2>&1 | tee "pairings-$size.log"
+            grep -q '^CROSS PREP PAIRINGS PASS$' "pairings-$size.log"
+            ! grep -qE '^FAIL|SCRIPT ERROR' "pairings-$size.log"
+          done
       - name: Natural twist schedule unchanged since build 128
         run: |
           set -euo pipefail
           XDG_DATA_HOME=$(mktemp -d) godot --headless --path . --script tools/event_schedule.gd -- --seeds=5000 2>&1 | tee schedule.log
-          grep -q '^SCHEDULE DIGEST e6d09d9b0a1ecf0f3091a2f7fef71405578ba9a89dae63f629bfdd719612e66c$' schedule.log
+          grep -q '^EVENTS DIGEST c65237edb0f1e5e8a55322f02513ccf52533fcf7d446297af681322d5c039eec$' schedule.log   # the twist roll, unchanged since build 128
+          grep -q '^SCHEDULE DIGEST fd3d832b01c7765149aceeb62dd2989c444406ccb6f49fa035aaae3a9ad2240b$' schedule.log   # deals with per-dish prep (Dec 1)
       - name: Natural eight-service campaigns, matched seeds
         run: |
           set -euo pipefail
           export XDG_DATA_HOME=$(mktemp -d)
           timeout 600 xvfb-run -a -s "-screen 0 1080x1920x24" godot --path . --rendering-driver opengl3 --resolution 390x780 --script tests/natural_campaign.gd -- --seeds=$(seq -s, 1 40) 2>&1 | tee campaign.log
-          grep '^CAMPAIGN' campaign.log | diff -u docs/benchmarks/build130-campaign.txt -
+          grep '^CAMPAIGN' campaign.log | diff -u docs/benchmarks/cross-prep-pairings-campaign.txt -
       - name: Four services with input handlers and real shop upgrades
         run: |
           set -euo pipefail
@@ -140,7 +150,7 @@ jobs:
           set -euo pipefail
           XDG_DATA_HOME=$(mktemp -d) godot --headless --path . --script tools/cross_prep_benchmark.gd 2>&1 | tee late-economy.log
           grep -q '^CROSS PREP BENCHMARK PASS$' late-economy.log
-          grep -E '^(service,|[456],)' late-economy.log | diff -u docs/benchmarks/build128-cross-prep.csv -
+          grep -E '^(service,|[456],)' late-economy.log | diff -u docs/benchmarks/cross-prep-pairings-late.csv -
       - name: Three services and deliberate loss
         run: |
           set -euo pipefail
@@ -279,6 +289,42 @@ jobs:
         with:
           name: web
           path: build/web
+      - name: Export debug web build (FORCE TWIST testing only; never published)
+        # Dec 1 (Duff): testers pin CROSS PREP from the DEV MENU (F1, 3-finger tap, 5 taps on the version).
+        # A debug export keeps that menu; the release export above is the one Pages and itch get.
+        if: github.event_name == 'pull_request'
+        run: |
+          mkdir -p build/web-debug
+          godot --headless --path . --export-debug "Web" build/web-debug/index.html 2>&1 | tee web-debug.log
+          test -f build/web-debug/index.html && test -f build/web-debug/index.pck
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'pull_request'
+        with:
+          name: web-debug-force-twist
+          path: build/web-debug
+      - name: Release web has no DEV MENU; debug web pins CROSS PREP (real browser)
+        if: github.event_name == 'pull_request'
+        run: |
+          set -euo pipefail
+          python3 -m pip install playwright pillow numpy
+          python3 -m playwright install --with-deps chromium
+          sudo apt-get install -y -qq tesseract-ocr
+          python3 -m http.server 8766 --bind 127.0.0.1 --directory build/web > /tmp/rush-rel.log 2>&1 &
+          REL=$!
+          python3 -m http.server 8767 --bind 127.0.0.1 --directory build/web-debug > /tmp/rush-dbg.log 2>&1 &
+          DBG=$!
+          trap 'kill $REL $DBG' EXIT
+          python3 tools/web_devmenu_check.py http://127.0.0.1:8766/index.html devmenu-check release | tee devmenu-release.log
+          python3 tools/web_devmenu_check.py http://127.0.0.1:8767/index.html devmenu-check debug | tee devmenu-debug.log
+          grep -q '^WEB RELEASE HAS NO DEV MENU PASS$' devmenu-release.log
+          grep -q '^WEB DEBUG FORCE TWIST PASS$' devmenu-debug.log
+      - uses: actions/upload-artifact@v4
+        if: always() && github.event_name == 'pull_request'
+        with:
+          name: devmenu-check
+          path: |
+            devmenu-check
+            devmenu-*.log
       - name: Browser save, reload, Continue and discard (real Web export)
         if: github.event_name == 'pull_request'
         run: |

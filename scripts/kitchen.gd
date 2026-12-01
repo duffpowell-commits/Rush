@@ -67,10 +67,19 @@ const PASS_IX := 4
 ## A closed station is walked past for free and takes no tickets.
 const OPENS := [1, 1, 2, 3]
 const TEMPS := ["JO", "KAI"]
-## CROSS PREP: what a dish at each station needs, and where it's prepped ([from station, name]).
-## Grill burger takes blue cheese (cold), fry wings take garlic butter (saute), saute takes blue
-## cheese (cold), a cold salad takes steak strips (grill).
-const PREP_FROM := {0: [3, "BLUE CHEESE"], 1: [2, "GARLIC BUTTER"], 2: [3, "BLUE CHEESE"], 3: [0, "STEAK STRIPS"]}
+## CROSS PREP: the ingredient each dish takes, and the station it's prepped at ([station, name]).
+## Dec 1 (Duff): one pairing per dish, a real kitchen pairing, never the dish's own station. It was one
+## per station, so the cake took steak strips. CAKE takes nothing: its turn passes to the next dish.
+## Every dish preps at the station it did before; names kept short so a ticket card reads at 10 px+.
+const PREP_FOR := {
+	"BURGER": [3, "BLUE CHEESE"],        # crumbled at COLD
+	"STEAK": [3, "GARLIC BUTTER"],       # compound butter, a COLD station job
+	"FRIES": [2, "CHEESE SAUCE"],        # made at SAUTE
+	"WINGS": [2, "HOT SAUCE"],           # reduced at SAUTE
+	"PASTA": [3, "PARMESAN"],            # grated with the herbs at COLD
+	"SCAMPI": [3, "LEMON"],              # cut at COLD
+	"SALAD": [0, "STEAK STRIPS"],        # seared at GRILL
+}
 
 ## Dish: station it cooks at, minutes on the heat.
 const DISHES := {
@@ -229,13 +238,16 @@ func _set_up_event() -> void:
 			_mark(count / 3, "critic")
 		"prep":   # every prep_every-th dish needs an ingredient from another station; its table gets a minute's grace
 			var n := 0
+			var owed := false   # a dish whose turn it was takes nothing (cake): the next dish that can, does
 			for inc in incoming:
 				var marked := false
 				for it in inc.ticket.items:
 					n += 1
-					if n % maxi(prep_every, 1) == 1 or prep_every <= 1:
-						it["needs"] = int(PREP_FROM[DISHES[it.dish].st][0])
-						marked = true
+					if n % maxi(prep_every, 1) == 1 or prep_every <= 1 or owed:
+						owed = not PREP_FOR.has(it.dish)
+						if not owed:
+							it["needs"] = prep_station(it.dish)
+							marked = true
 				if marked:
 					inc.ticket.time += 1
 					inc.ticket.t0 = inc.ticket.time
@@ -496,7 +508,12 @@ func prep_pick(s: int, tid: int = 0) -> Dictionary:
 
 ## What a dish needs prepped ("BLUE CHEESE"), "" when nothing.
 static func prep_name(item: Dictionary) -> String:
-	return str(PREP_FROM[DISHES[item.dish].st][1]) if item.has("needs") else ""
+	return str(PREP_FOR[item.dish][1]) if item.has("needs") and PREP_FOR.has(item.dish) else ""
+
+
+## Where a dish's ingredient is prepped (station index), -1 for a dish that takes none.
+static func prep_station(dish: String) -> int:
+	return int(PREP_FOR[dish][0]) if PREP_FOR.has(dish) else -1
 
 
 ## PREP: pull the ingredient here for a dish at another station (1 move, no pan). Then it can fire.
@@ -975,8 +992,11 @@ func _ticket_from(t: Dictionary) -> Dictionary:
 	var items: Array = []
 	for it in t.items:
 		var item := {"dish": str(it.dish), "state": str(it.state)}
-		if it.has("needs"):
-			item["needs"] = int(it.needs)
+		if it.has("needs") and PREP_FOR.has(item.dish):
+			# Dec 1: a service saved under the per-station pairings keeps its prep, at the dish's own
+			# station now (steak: garlic butter at COLD, the same station). A cake saved needing
+			# steak strips needs nothing (its ticket keeps the minute's grace it was given).
+			item["needs"] = prep_station(item.dish)
 		if it.get("prepped", false):
 			item["prepped"] = true
 		items.append(item)
