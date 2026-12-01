@@ -135,7 +135,7 @@ var rng := RandomNumberGenerator.new()
 
 
 ## A fresh service. Later services bring more tickets, faster, with a big table in the push.
-func start(n: int, seed_value: int = 0) -> void:
+func start(n: int, seed_value: int = 0, forced_event: String = "") -> void:
 	service = n
 	guided_opening = n == 1
 	turn = 0
@@ -191,6 +191,11 @@ func start(n: int, seed_value: int = 0) -> void:
 	if with_events and (n == 2 or n >= 4):
 		var pool: Array = MILD_EVENTS if n == 2 else EVENT_IDS
 		event = pool[rng.randi_range(0, pool.size() - 1)]
+		# Why: DebugMenu can pin a twist from service 4 so testers can reach CROSS PREP on purpose.
+		# The roll still happens first, so an empty forced_event leaves the natural deal identical.
+		# Service 1 stays plain and service 3 keeps its fox night; a late-only twist is not forced onto S2.
+		if n >= 4 and forced_event in EVENT_IDS:
+			event = forced_event
 		_set_up_event()
 	_arrivals()
 

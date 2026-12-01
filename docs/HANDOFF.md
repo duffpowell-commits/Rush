@@ -1,3 +1,11 @@
+# Nov 30 — Dev menu force-twist (draft, stacked on PR #57)
+
+- There is no STATUS.md in this repo; this handoff is the status file.
+- Base: PR #57 head `5ff0d2584d80c10b7b611dea03c0e7009aca2706` on branch `ccr-b1ddf918-7ac7bj` (itself stacked on PR #56 / `preview/build128-followup` at build 130). #56 was still open, so this change sits on the current tip of that stack, not on main.
+- Adds FORCE TWIST (S4+) to the existing DEV MENU: RANDOM (default) or one of the seven service twists, so a tester can pin CROSS PREP and check the in-context teaching. Session-only, dev builds only. Normal play and the event-schedule digest are unchanged when left on RANDOM. No gameplay, balance, or save changes.
+- How to use: open the DEV MENU (five taps on the title version, three-finger tap, or F1), tap FORCE TWIST (S4+) until it shows the twist you want, then start or skip to a service from 4 on.
+- Draft only: no merge, no publication.
+
 # Nov 30 — Build 130 follow-up (draft, PR from exact build 130 head)
 
 - Base: PR #56 head `6655d3afa55ad81aebacab31ad5cac4b1b327da8` (fetched from GitHub, not a reconstruction). Branch `ccr-b1ddf918-7ac7bj`. Blitzo: 8.5/10, S5 B 12/12, S6 A+ 13/13, S7 A 16/16, no cross-prep S4 to part of S8.

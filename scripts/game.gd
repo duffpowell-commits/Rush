@@ -540,7 +540,12 @@ func _new_service() -> void:
 	k.cook_perks = cook_perks.duplicate(true)
 	k.gone = gone.duplicate()
 	k.walk_limit = u.lives
-	k.start(level, rng.randi() if level > 1 else 0)
+	# Why: the dev menu can pin tonight's twist (CROSS PREP teaching). Empty/RANDOM leaves the roll alone.
+	var forced := ""
+	var dev := get_node_or_null("/root/DebugMenu")
+	if dev != null:
+		forced = str(dev.forced_twist)
+	k.start(level, rng.randi() if level > 1 else 0, forced)
 	lives_max = u.lives
 	lives = lives_max
 	sel = 0

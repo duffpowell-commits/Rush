@@ -1597,3 +1597,37 @@ func test_own_station_tap_feedback_spends_nothing() -> void:
 	check(g.act_btn.text.contains("NO AP TO RUN") and (g.act_btn.text.contains("CAN RUN") or g.act_btn.text.contains("NEXT TURN")), "spent cook at a full pass says who runs it: " + g.act_btn.text)
 	g.queue_free()
 	await process_frame
+
+
+## Dev menu force-twist: from service 4, a pinned EVENT_IDS key replaces the roll.
+## Empty / default leaves the natural deal identical. S1 and S3 stay plain; S2 stays mild.
+func test_forced_twist_pins_service_4() -> void:
+	var forced := Kitchen.new()
+	forced.start(4, 1, "prep")
+	check(forced.event == "prep", "service 4 force prep is CROSS PREP")
+	var marked := 0
+	for inc in forced.incoming:
+		for it in inc.ticket.items:
+			marked += int(it.has("needs"))
+	for ticket in forced.tickets:
+		for it in ticket.items:
+			marked += int(it.has("needs"))
+	check(marked > 0, "forced CROSS PREP marks dishes to PREP (%d)" % marked)
+	var a := Kitchen.new()
+	a.start(4, 17)
+	var b := Kitchen.new()
+	b.start(4, 17, "")
+	check(a.event == b.event and a.to_dict() == b.to_dict(), "empty force keeps the natural roll and deal")
+	var s1 := Kitchen.new()
+	s1.start(1, 5, "prep")
+	check(s1.event == "", "force does not add a twist to service 1")
+	var s3 := Kitchen.new()
+	s3.start(3, 5, "heat")
+	check(s3.event == "", "force does not add a twist to service 3")
+	var s2 := Kitchen.new()
+	s2.start(2, 5, "prep")
+	check(s2.event in Kitchen.MILD_EVENTS, "service 2 stays mild when a late twist is forced")
+	for ev in Kitchen.EVENT_IDS:
+		var k := Kitchen.new()
+		k.start(4, 3, ev)
+		check(k.event == ev, "service 4 can force %s" % ev)

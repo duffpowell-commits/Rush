@@ -1,3 +1,9 @@
+# Nov 30 — Dev menu can force tonight's service twist
+
+Blitzo's build 130 review never saw CROSS PREP from S4 to part of S8. That is luck: from service 4 each service rolls 1 of 7 twists, so a run can easily miss it. Testers needed a way to pin the next twist, especially to check the new in-context CROSS PREP teaching, without changing the schedule for normal play.
+
+The existing DEV MENU (debug exports and the editor only) now has FORCE TWIST (S4+). It starts on RANDOM and cycles through the seven EVENT_IDS names. The choice is session-only, like GOD MODE. When RANDOM, kitchen.start still takes the natural roll, including the same rng draw, so event-schedule digests and rule tests stay identical. A pinned id replaces the roll only from service 4 on; service 1 stays plain, service 3 keeps its fox night, and service 2 stays a mild VIP/critic roll. No balance, save, shop, or presentation changes.
+
 # Nov 30 — Build 130 follow-up: cross-prep is luck, the screen tells the truth
 
 Blitzo rated build 130 8.5/10 and saw no cross-prep from S4 to part of S8. Measured, not assumed: build 128 and 130 deal identical services (5,000 seeds × 8 services, one digest) and identical natural campaigns (40 seeds, real taps). Each service from S4 rolls 1 of 7 twists; no cross-prep through S7 happens 54% of the time. Not a regression, so the schedule and every balance number stay as they are. Guaranteeing it would be a design call for Duff ([report](benchmarks/build130-event-schedule.md)).

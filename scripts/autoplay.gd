@@ -697,6 +697,27 @@ func _run() -> void:
 		await _click_node(get_tree().current_scene.find_child("Version", true, false))
 	await _frames(10)
 	_check(_find("GOD MODE") != null, "DEBUG PASS (dev menu opens)")
+	# Why: prove the force-twist control exists and pins CROSS PREP, then put it back to RANDOM
+	# so the rest of autoplay (and later natural-roll checks in a fresh run) stay unchanged.
+	var dm: Node = get_node("/root/DebugMenu")
+	var twist_was: String = dm.forced_twist
+	var saw_force: bool = _find("FORCE TWIST (S4+): RANDOM") != null
+	await _click("FORCE TWIST (S4+): RANDOM")
+	# Cycle to CROSS PREP (EVENT_IDS order: tour, fritz, vip, critic, heat, party, prep).
+	for i in 7:
+		if dm.forced_twist == "prep":
+			break
+		await _click(dm._twist_label())
+	var pinned := Kitchen.new()
+	pinned.start(4, 1, dm.forced_twist)
+	var force_ok: bool = saw_force and dm.forced_twist == "prep" and pinned.event == "prep"
+	dm.forced_twist = ""
+	if dm.box != null:
+		for child in dm.box.get_children():
+			if child is Button and str(child.text).begins_with("FORCE TWIST"):
+				child.text = dm._twist_label()
+				break
+	_check(force_ok and dm.forced_twist == twist_was, "FORCE TWIST PASS (S4+ pin CROSS PREP, then back to RANDOM)")
 	_shot("debug_menu")
 
 	# 3D character standard (docs/MOVEMENT_3D.md): full range of movement, every system proven.
