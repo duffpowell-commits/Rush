@@ -67,6 +67,11 @@ var _undo_used := false
 var undo_btn: Button
 var _lvl_box: VBoxContainer   # the LEVEL UP sheet while it's up
 var gone: Array = []         # cooks who walked out tonight: gone for the rest of the night (Duff's pick, Nov 26)
+var mode := "week"           # "week": Monday-Saturday, services 1-6; "endless": after Saturday, or a legacy night past it
+var week_grades: Array = []  # this week's grades, Monday first (a legacy save's earlier days aren't known)
+var week_walks: Array = []   # tables walked each day, Monday first (-1: a legacy day, not known)
+const DAYS := ["MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY"]
+const WEEK_LEN := 6          # Saturday is service 6: the finale. Same formulas as any service 6.
 var levelup := ""            # a cook waiting to pick a perk before the next service ("" = none)
 var k: Kitchen
 var sel := 0                 # selected cook
@@ -118,6 +123,9 @@ func _ready() -> void:
 				cook_perks[str(nm)] = (cp[nm] as Array).map(func(x): return str(x)).filter(func(x): return Kitchen.PERKS.has(x))
 		levelup = str(d.get("levelup", ""))
 		gone = (d.get("gone", []) as Array).map(func(x): return str(x))
+		mode = "endless" if str(d.get("mode", "week")) == "endless" else "week"
+		week_grades = (d.get("week", []) as Array).map(func(x): return str(x))
+		week_walks = (d.get("week_walks", []) as Array).map(func(x): return int(x))
 	add_to_group("tunable")
 	get_node("/root/DebugMenu").apply_tune(self)
 	_new_service()
@@ -145,7 +153,8 @@ func _ready() -> void:
 ## served count), so a reload can't count tickets twice.
 func state() -> Dictionary:
 	var d := {"level": level, "score": _night_before, "cash": cash, "chef_pressure": chef_pressure, "perks": perks.duplicate(),
-		"cook_perks": cook_perks.duplicate(true), "cook_xp": cook_xp.duplicate(), "levelup": levelup, "gone": gone.duplicate()}
+		"cook_perks": cook_perks.duplicate(true), "cook_xp": cook_xp.duplicate(), "levelup": levelup, "gone": gone.duplicate(),
+		"mode": mode, "week": week_grades.duplicate(), "week_walks": week_walks.duplicate()}
 	if k != null and not between and not over and not k.done:
 		d["kitchen"] = k.to_dict()
 	return d
@@ -316,7 +325,7 @@ func _refresh_hud() -> void:
 	if hud == null:
 		return
 	var god := " GOD" if get_node("/root/DebugMenu").god_mode else ""
-	hud.text = "%s%s\nSERVICE %d" % [k.clock(), god, k.service]
+	hud.text = "%s%s\n%s" % [k.clock(), god, service_title(k.service)]
 	if service_ended():
 		for b in [act_btn, rush_btn, end_btn]:
 			b.disabled = true
@@ -353,7 +362,7 @@ func _refresh_hud() -> void:
 	if pick_tid == 0 or (pick_ix >= 0 and (pick_ix >= k.ticket(pick_tid).items.size() or k.ticket(pick_tid).items[pick_ix].state != "wait")):
 		pick_ix = -1
 	_sync_guide_actor()
-	if not guide_cue().is_empty():
+	if not guide_cue().is_empty() or not cross_prep_cue().is_empty():
 		for ch in get_children():
 			if ch.name.begins_with("Coach_"):
 				ch.hide()
@@ -378,7 +387,7 @@ func _refresh_hud() -> void:
 	burn_warning.add_theme_font_size_override("font_size", fit_scaled_text(burn_warning.get_theme_font("font"), burn_warning.text, Vector2(burn_warning.size.x - 8, 64 if wide else 22), 28 if wide else 20))
 	# The guided checklist and generic coach own the lower band only when no burn is pending.
 	for ch in get_children():
-		if ch.name.begins_with("Coach_") and guide_cue().is_empty():
+		if ch.name.begins_with("Coach_") and guide_cue().is_empty() and cross_prep_cue().is_empty():
 			ch.visible = wide or burns.is_empty()
 	if not burns.is_empty() and quits.is_empty() and brk.is_empty():
 		end_btn.text = "END TURN\n%s BURN%s" % [" + ".join(burns), "S" if burns.size() == 1 else ""]
@@ -390,8 +399,18 @@ func _refresh_hud() -> void:
 				end_btn.text = "END TURN\n%s NEAR QUIT" % k.crew[c].name
 				break
 	act_btn.text = a if a != "" else "TAP A STATION"   # nothing to do here: say how to move
+	var waiting_pan := cooking_here(sel)
+	if a == "" and not waiting_pan.is_empty():   # build 130: a pan still cooking says when PLATE opens, not "tap a station"
+		act_btn.text = "%s: %s IN %d\nPLATE WHEN UP" % [k.crew[sel].name, waiting_pan.dish, int(waiting_pan.left)]
 	if a == "" and not k.crew[sel].out and k.crew[sel].ap <= 0 and not k.has_free_walk(sel):   # say why: this cook is spent till END TURN
 		act_btn.text = "%s: %s" % [k.crew[sel].name, "CHASING FOX" if k.crew[sel].get("fox", false) else ("ON BREAK" if k.crew[sel].get("brk", false) else "NO MOVES")]   # short: HUGE text wraps it over the status line
+	if a == "" and not k.crew[sel].out and k.crew[sel].ap <= 0 and not k.crew[sel].get("fox", false) and not k.crew[sel].get("brk", false) \
+			and k.crew[sel].at == Kitchen.PASS_IX and not k.window.is_empty():
+		# Build 130 (Blitzo): "NO MOVES" beside "1 TO RUN" read as a contradiction; build 135: so did
+		# "TAP A STATION" from a cook whose only free action is a step. Say who can run it, or when.
+		var runner := pass_runner(sel)
+		var used_free: bool = k.has_perk(sel, "run") and not (k.crew[sel].get("used", []) as Array).is_empty()
+		act_btn.text = "%s: %s\n%s" % [k.crew[sel].name, "FREE RUN USED" if used_free else "NO AP TO RUN", ("%s CAN RUN" % k.crew[runner].name) if runner >= 0 else "RUNS NEXT TURN"]
 	if a == "FIRE":   # say which table it cooks for, picked or not
 		var fp := k.fire_pick(sel, pick_tid, pick_ix)
 		act_btn.text = "FIRE T%d" % fp.t.table
@@ -401,7 +420,7 @@ func _refresh_hud() -> void:
 			act_btn.text += ": TOO LATE"
 	elif a == "PREP":   # what it pulls, and for which table
 		var pp := k.prep_pick(k.crew[sel].at, pick_tid)
-		act_btn.text = "PREP %s T%d" % [Kitchen.prep_name(pp.item), pp.t.table]
+		act_btn.text = "%s\nT%d %s > %s" % [prep_words(pp.item), pp.t.table, pp.item.dish, Kitchen.station_of(pp.item.dish)]
 
 	elif a == "RUN" and k.tray > 1:   # a tray: say how many plates go out on this one action
 		var n := mini(k.tray, k.window.size() + (0 if k.crew[sel].hand.is_empty() else 1))
@@ -533,7 +552,12 @@ func _new_service() -> void:
 	k.cook_perks = cook_perks.duplicate(true)
 	k.gone = gone.duplicate()
 	k.walk_limit = u.lives
-	k.start(level, rng.randi() if level > 1 else 0)
+	# Why: the dev menu can pin tonight's twist (CROSS PREP teaching). Empty/RANDOM leaves the roll alone.
+	var forced := ""
+	var dev := get_node_or_null("/root/DebugMenu")
+	if dev != null:
+		forced = str(dev.forced_twist)
+	k.start(level, rng.randi() if level > 1 else 0, forced)
 	lives_max = u.lives
 	lives = lives_max
 	sel = 0
@@ -799,7 +823,7 @@ func _service_done() -> void:
 	cash += k.tips + bonus
 	_record_best(level)
 	get_node("/root/Audio").sfx("level")
-	get_node("/root/Subs").cue("[Chime — service %d complete]" % level)
+	get_node("/root/Subs").cue(("[Chime — %s served]" % day_name(level).to_lower()) if in_week() else "[Chime — service %d complete]" % level)
 	UI.buzz(40)
 	_after_move()
 	between = true
@@ -808,15 +832,38 @@ func _service_done() -> void:
 	var g := k.grade()
 	var parts := k.score_parts()
 	var read := _house_reads(g)
-	checkpoint()
+	var week_won := false
+	if mode == "week" and k.service <= WEEK_LEN:
+		while week_grades.size() < k.service - 1:   # a legacy save's earlier days: played, grade not kept
+			week_grades.append("OK")
+		while week_walks.size() < k.service - 1:
+			week_walks.append(-1)
+		week_grades.append(g)
+		week_walks.append(k.walked)
+		if k.service == WEEK_LEN:   # Saturday served: the week is won, the night carries on as endless if wanted
+			week_won = true
+			mode = "endless"
+	checkpoint()   # the run is saved as endless first: a kill before the stats below can't replay Saturday and count twice
+	if week_won and not get_node("/root/DebugMenu").god_mode:
+		_settings.set_value("weeks_won", int(_settings.get_value("weeks_won")) + 1)
+		var wg := week_grade(week_grades)
+		var best_w := str(_settings.get_value("best_week"))
+		if wg != "" and (best_w == "" or GRADE_POINTS.get(wg, 0.0) > GRADE_POINTS.get(best_w, 0.0)):
+			_settings.set_value("best_week", wg)
+		_settings.set_value("best_stars", maxi(int(_settings.get_value("best_stars")), week_stars(week_grades, week_walks)))
 	_grade_sheet(g, parts, read, {"service": k.service, "served": k.served, "total": k.total, "walked": k.walked, "tips": k.tips, "bonus": bonus})
 	_shop_opened = false
 	var shop := UI.button("", func(): open_shop())
 	shop.name = "ShopButton"
 	sheet_box.add_child(shop)
 	_shop_label()
-	sheet_box.add_child(MenuArt.primary(UI.button("NEXT SERVICE", next_service, 96)))
+	# One line: the grade sheet has to fit a phone at HUGE text with the critic stamp and walks showing.
+	var nxt := MenuArt.primary(UI.button(("NEXT: " + ("SAT FINALE" if level == WEEK_LEN else DAYS[level - 1])) if in_week() else ("NEXT: ENDLESS %d" % level if mode == "endless" else "NEXT SERVICE"), next_service, 96))
+	nxt.name = "NextService"
+	sheet_box.add_child(nxt)
 	sheet_box.add_child(UI.button("TITLE", quit_to_title))   # saved: CONTINUE starts the next service
+	if week_won:
+		victory()
 
 
 ## The grade sheet's top half: the letter, the night's numbers, the points behind the letter, what's next.
@@ -824,7 +871,13 @@ func _service_done() -> void:
 func _grade_sheet(g: String, parts: Dictionary, read: String, st: Dictionary) -> void:
 	sheet_box = UI.sheet(self)
 	MenuArt.diner_sheet(sheet_box)
-	sheet_box.add_child(UI.label("SERVICE %d DONE" % st.service, 34, UI.ACCENT))
+	var week_day: bool = st.service <= WEEK_LEN and (mode == "week" or (week_grades.size() == WEEK_LEN and st.service == WEEK_LEN))
+	var big_text: bool = float(_settings.text_scale()) > 1.2
+	var head := UI.label((("%s DONE %d/%d" % [day_name(st.service).substr(0, 3), st.service, WEEK_LEN]) if big_text else "%s DONE" % day_name(st.service)) if week_day else "SERVICE %d DONE" % st.service, 34, UI.ACCENT)
+	head.name = "SheetHead"
+	sheet_box.add_child(head)
+	if week_day and not big_text:   # at HUGE text the header carries the day count; the strip would push NEXT off a phone
+		sheet_box.add_child(week_strip(st.service))
 	var big := 72 if float(_settings.text_scale()) > 1.2 else 96
 	var grade := UI.label(g, big, UI.key("good" if g in ["A+", "A", "B"] else ("warn" if g == "C" else "bad")))
 	grade.name = "Grade"
@@ -851,6 +904,57 @@ func _grade_sheet(g: String, parts: Dictionary, read: String, st: Dictionary) ->
 		cl.name = "Critic"
 		sheet_box.add_child(cl)
 		_stamp(cl)
+
+
+## Saturday served: the week is won. KEEP COOKING leaves this card and the grade sheet (shop, perks,
+## NEXT SERVICE) carries on into endless service 7 with the same formulas; NEW WEEK starts Monday fresh.
+func victory() -> void:
+	var box := UI.sheet(self)
+	MenuArt.diner_sheet(box)
+	box.name = "Victory"
+	var head := UI.label("WEEK SERVED!", 44, MenuArt.FLAME)
+	head.name = "VictoryHead"
+	box.add_child(head)
+	_stamp(head)
+	if float(_settings.text_scale()) < 1.15:   # LARGE/HUGE text: the grade and stars say it; keep the buttons on a phone
+		box.add_child(UI.label("Monday to Saturday, the line held.", 22))
+	box.add_child(week_strip(WEEK_LEN + 1))
+	var wg := week_grade(week_grades)
+	var stars := week_stars(week_grades, week_walks)
+	var wl := UI.label("WEEK GRADE: %s" % (wg if wg != "" else "-"), 30, UI.key("good" if wg in ["A+", "A", "B"] else ("warn" if wg == "C" else "bad")) if wg != "" else UI.DIM)
+	wl.name = "WeekGrade"
+	box.add_child(wl)
+	box.add_child(star_row(stars))
+	var walked_all := week_walks.size() >= WEEK_LEN and week_walks.all(func(w): return int(w) == 0)
+	var how := UI.label("%s WEEK SERVED\n%s NO TABLE WALKED ALL WEEK\n%s WEEK GRADE A OR BETTER" % ["[X]", "[X]" if walked_all else "[ ]", "[X]" if wg in ["A+", "A"] else "[ ]"], 17, UI.DIM)
+	how.name = "StarRules"
+	var roomy := float(_settings.text_scale()) < 1.15   # LARGE/HUGE text: stars and grade stay, the small print goes
+	if roomy:
+		box.add_child(how)
+	var grades: Array = week_grades.filter(func(x): return x != "OK")
+	var best := ""
+	for gr in ["A+", "A", "B", "C", "D", "F"]:
+		if grades.has(gr):
+			best = gr
+			break
+	var tot := UI.label(("%d tickets out  |  bank $%d%s" % [score, cash, ("  |  best day " + best) if best != "" else ""]) if float(_settings.text_scale()) < 1.15 else "%d OUT  |  $%d" % [score, cash], 22, UI.key("good"))
+	tot.name = "VictoryTotals"
+	tot.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	box.add_child(tot)
+	if roomy:
+		box.add_child(UI.label("WEEKS SERVED ON THIS PHONE: %d" % int(_settings.get_value("weeks_won")), 18, UI.DIM))
+	var keep := MenuArt.primary(UI.button("KEEP COOKING\nENDLESS SERVICE %d" % level, func(): UI.close_sheet(box), 96))
+	keep.name = "KeepCooking"
+	box.add_child(keep)
+	var fresh := UI.button("NEW WEEK", func():
+		_save.clear()
+		get_node("/root/Loader").go("res://scenes/game.tscn"), 88)
+	fresh.name = "NewWeek"
+	box.add_child(fresh)
+	box.add_child(UI.button("TITLE", quit_to_title))
+	get_node("/root/Audio").sfx("bell", 1.0)
+	get_node("/root/Subs").cue("[Pass bell rings out — week served]")
+	UI.buzz(60)
 
 
 var _points_head := ""   # the grade sheet's points line, kept so "Next: N tickets" can be redone
@@ -896,7 +1000,7 @@ var _shop_opened := false   # the SHOP button says NEW! until it's opened after 
 
 
 ## Spend banked tips on upgrades for the rest of tonight. Each one is bought once.
-func open_shop(welcome := false) -> void:
+func open_shop(welcome := false, bought := "", paid := 0) -> void:
 	_shop_opened = true
 	var box := UI.sheet(self, 500)
 	MenuArt.diner_sheet(box)
@@ -909,6 +1013,17 @@ func open_shop(welcome := false) -> void:
 		bank.text += "\nNext: %d tickets, %d cook%s. THIRD COOK helps." % [tickets_for(level), left, "" if left == 1 else "s"]
 	bank.name = "Bank"
 	bank.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	if bought != "" and Upgrades.ALL.has(bought):   # build 135: say what the money bought, in the line you read first
+		bank.text = "BOUGHT: %s  -$%d\nBank: $%d" % [Upgrades.ALL[bought].name, paid, cash]
+		bank.add_theme_color_override("font_color", UI.key("good"))
+		var sb := StyleBoxFlat.new()   # a framed stamp, not colour alone
+		sb.bg_color = Color(0, 0, 0, 0.45)
+		sb.border_color = UI.key("good")
+		sb.set_border_width_all(3)
+		sb.set_corner_radius_all(8)
+		bank.add_theme_stylebox_override("normal", sb)
+		bank.set_meta("bought", bought)
+		_stamp(bank)
 	box.add_child(bank)
 	if welcome:
 		var message := UI.label("WELCOME, JO!  •  JOINS THE NEXT SERVICE", 16, UI.key("good"))
@@ -954,6 +1069,8 @@ func open_shop(welcome := false) -> void:
 		b.name = "Buy_" + id
 		b.add_theme_font_size_override("font_size", UI.font_size(20))
 		rows.add_child(b)
+		if id == bought:   # the row that just turned OWNED stays in view
+			scroll.ensure_control_visible.call_deferred(b)
 	box.add_child(UI.button("DONE", func(): UI.close_sheet(box)))
 
 
@@ -962,6 +1079,7 @@ func buy(id: String, box: VBoxContainer) -> void:
 	if left < 0:
 		return
 	var previous_cash := cash
+	var paid := cash - left
 	cash = left
 	if not _save.write(state()):
 		cash = previous_cash
@@ -973,7 +1091,7 @@ func buy(id: String, box: VBoxContainer) -> void:
 	_shop_label()
 	_refresh_points()
 	UI.close_sheet(box)
-	open_shop(id == "temp")
+	open_shop(id == "temp", id, paid)
 
 
 ## Best night on this phone (shown on the title): survives GAME OVER and NEW GAME.
@@ -1044,11 +1162,11 @@ func open_levelup() -> void:
 	var box := UI.sheet(self)
 	MenuArt.diner_sheet(box)
 	_lvl_box = box   # its own handle: a pause on top swaps sheet_box (like the twist card)
-	var head := UI.label("LEVEL UP: %s" % nm, 34, UI.ACCENT)
+	var head := UI.label("PERK REWARD: %s" % nm, 34, UI.ACCENT)
 	head.name = "LevelUp"
 	box.add_child(head)
 	var have: Array = cook_perks.get(nm, [])
-	var sub := UI.label("LV %d  |  %d XP  |  %s\nMost productive last service. Pick a perk%s" % [have.size() + 1, int(cook_xp.get(nm, 0)), Kitchen.cook_role(have),
+	var sub := UI.label("LV %d TO %d  |  %d XP  |  %s\nPick a perk to gain a level%s" % [have.size() + 1, have.size() + 2, int(cook_xp.get(nm, 0)), Kitchen.cook_role(have),
 		(". Has: " + ", ".join(have.map(func(id): return Kitchen.PERKS[id][0]))) if not have.is_empty() else "."], 20, UI.DIM)
 	sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	box.add_child(sub)
@@ -1096,8 +1214,107 @@ func next_service() -> void:
 	_new_service()
 	checkpoint()
 	_after_move()
-	if k.event != "" or new_station() >= 0:
+	if k.event != "" or new_station() >= 0 or is_finale(k.service):
 		tonight()
+
+
+## The week (build 135 candidate, Blitzo: "the endless loop lacks a goal"): services 1-6 are Monday
+## to Saturday, Saturday is the finale, then a victory screen and an optional endless run.
+func in_week(n: int = -1) -> bool:
+	return mode == "week" and (level if n < 0 else n) <= WEEK_LEN
+
+
+func day_name(n: int) -> String:
+	return DAYS[n - 1] if n >= 1 and n <= WEEK_LEN else ""
+
+
+func is_finale(n: int = -1) -> bool:
+	return in_week(n) and (level if n < 0 else n) == WEEK_LEN
+
+
+## What the top bar calls service n: "WED 3/6", "SAT FINALE", or "ENDLESS 8" (short: it shares a line
+## with nothing, but HUGE text on a 360 phone wrapped "SATURDAY FINALE" into the clock).
+func service_title(n: int) -> String:
+	if not in_week(n):
+		return "ENDLESS %d" % n if mode == "endless" else "SERVICE %d" % n
+	return "SAT FINALE" if n == WEEK_LEN else "%s %d/%d" % [day_name(n).substr(0, 3), n, WEEK_LEN]
+
+
+## Duff (Dec 1, "do d and c"): the week's grade and stars. Display only: nothing in a service changes.
+const GRADE_POINTS := {"A+": 4.3, "A": 4.0, "B": 3.0, "C": 2.0, "D": 1.0, "F": 0.0}
+
+
+## The six days averaged into one letter ("" if no day's grade is known, e.g. an old save's week).
+static func week_grade(grades: Array) -> String:
+	var known: Array = grades.filter(func(x): return GRADE_POINTS.has(x))
+	if known.is_empty():
+		return ""
+	var total := 0.0
+	for g in known:
+		total += float(GRADE_POINTS[g])
+	var avg := total / known.size()
+	for pair in [["A+", 4.15], ["A", 3.5], ["B", 2.5], ["C", 1.5], ["D", 0.5]]:
+		if avg >= pair[1]:
+			return pair[0]
+	return "F"
+
+
+## Stars for a won week: 1 for serving Saturday, +1 for no table walked all week (every day known),
+## +1 for a week grade of A or better.
+static func week_stars(grades: Array, walks: Array) -> int:
+	var stars := 1
+	if walks.size() >= WEEK_LEN and walks.all(func(w): return int(w) == 0):
+		stars += 1
+	if week_grade(grades) in ["A+", "A"]:
+		stars += 1
+	return stars
+
+
+## Three stars in a row, filled for earned, outlined for not: shape, not colour alone.
+func star_row(earned: int) -> Control:
+	var row := Control.new()
+	row.name = "Stars"
+	row.custom_minimum_size = Vector2(0, 64)
+	row.set_meta("earned", earned)
+	row.draw.connect(func():
+		var gold: Color = MenuArt.FLAME
+		for i in 3:
+			var c := Vector2(row.size.x / 2.0 + (i - 1) * 72.0, 32.0)
+			var pts := PackedVector2Array()
+			for j in 10:
+				var a := -PI / 2.0 + j * PI / 5.0
+				pts.append(c + Vector2(cos(a), sin(a)) * (28.0 if j % 2 == 0 else 12.0))
+			if i < earned:
+				row.draw_colored_polygon(pts, gold)
+			pts.append(pts[0])
+			row.draw_polyline(pts, gold if i < earned else UI.DIM, 3.0, true))
+	return row
+
+
+## Six day chips, Monday first: a played day shows its grade (OK when a legacy save didn't keep it),
+## today is framed, later days are dots. Shape and text, not colour alone.
+func week_strip(today: int) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.name = "WeekStrip"
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 4)
+	for i in WEEK_LEN:
+		var n := i + 1
+		var played := n < today or (n == today and week_grades.size() >= n)
+		var g: String = (str(week_grades[i]) if i < week_grades.size() else "OK") if played else ("NOW" if n == today else "-")
+		var chip := UI.label("%s\n%s" % [DAYS[i].substr(0, 3), g], 15 if float(_settings.text_scale()) < 1.15 else 12,
+			UI.key("good") if played else (UI.ACCENT if n == today else UI.DIM))
+		chip.name = "Day%d" % n
+		chip.autowrap_mode = TextServer.AUTOWRAP_OFF   # "MON" never splits into "MO / N" at HUGE text
+		chip.custom_minimum_size = Vector2(48, 0)
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = Color(0, 0, 0, 0.35)
+		sb.set_corner_radius_all(6)
+		sb.set_border_width_all(3 if n == today else (1 if played else 0))
+		sb.border_color = UI.ACCENT if n == today else UI.key("good")
+		chip.add_theme_stylebox_override("normal", sb)
+		row.add_child(chip)
+	return row
 
 
 ## The station that opens this service (-1 if none): the line grows by service.
@@ -1119,6 +1336,14 @@ func tonight() -> void:
 	var box := UI.sheet(self)
 	MenuArt.diner_sheet(box)
 	twist_box = box
+	if is_finale(k.service):   # same rules as any service 6: the frame is what's new (finale rules wait for Duff)
+		var fin := UI.label("SATURDAY FINALE", 36, MenuArt.FLAME)
+		fin.name = "Finale"
+		box.add_child(fin)
+		box.add_child(week_strip(WEEK_LEN))
+		var why := UI.label("Last service of the week. Serve it and the week is won.", 22)
+		why.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		box.add_child(why)
 	if k.challenge > 0:
 		box.add_child(UI.label("CHEF CHALLENGE: +%d TABLES" % k.challenge, 22, UI.ACCENT))
 	if ns >= 0:   # the line grows: a station opens tonight, with its dishes
@@ -1144,7 +1369,12 @@ func tonight() -> void:
 		var head := UI.label(ev[0], 36, MenuArt.FLAME)
 		head.name = "Twist"
 		box.add_child(head)
-		box.add_child(UI.label(ev[1], 24))
+		if k.event == "prep":
+			var explain := UI.label("PREP at the ticket’s ingredient station (1 AP; Prep Hand may be free). No pan or carrying. Then FIRE at the dish’s cooking station.", 24)
+			explain.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			box.add_child(explain)
+		else:
+			box.add_child(UI.label(ev[1], 24))
 	box.add_child(MenuArt.primary(UI.button("HEARD!", func():
 		UI.close_sheet(box)
 		twist_box = null, 88)))
@@ -1247,7 +1477,7 @@ func _coach_steps() -> Array:
 		["switch", "TAP COOK, THEN STATION", func(): return k.turn >= 1 and k.crew.size() > 1 and not k.crew[1].out,
 			func(): return sel != 0 or k.crew.size() < 2 or k.crew[1].out],
 		# Fresh-player review: the action dots over each cook were never noticed. After the first END TURN.
-		["dots", "NUMBER = MOVES LEFT", func(): return k.turn >= 1,
+		["dots", "AP = MOVES LEFT", func(): return k.turn >= 1,
 			func(): return k.turn >= 2 or k.crew.any(func(c): return not c.out and c.ap <= 0)],
 		["plate", "UP! TAP PLATE", func(): return k.pans.any(func(p): return not p.is_empty() and p.left <= 0),
 			func(): return not k.window.is_empty() or k.served > 0],
@@ -1258,13 +1488,103 @@ func _coach_steps() -> Array:
 			func(): return _stress_turn >= 0 and k.turn > _stress_turn + 1],
 		["done", "DONE = NO MOVES", func(): return _spent_seen(),
 			func(): return _spent_turn >= 0 and k.turn > _spent_turn],
-		["pick", "TAP TICKET: COOK FIRST", func(): return k.tickets.size() >= 2,
+		# Build 130 (Blitzo): only while two orders still have a dish waiting to be fired; it went stale once all were cooking.
+		["pick", "TAP TICKET: COOK FIRST", func(): return pickable_tickets() >= 2,
 			func(): return pick_tid != 0],
 		["rest", "IDLE COOKS LOSE STRESS", func(): return k.crew.any(func(c): return not c.out and c.stress >= k.stress_cap - 3),
 			func(): return false],   # nothing to do but read it: it retires after a few turns
 		["rush", "RUSH IT: +STRESS", func(): return k.action_here(sel) == "RUSH",
 			func(): return k.pans.any(func(p): return p.get("rushed", false))],
 	]
+
+
+## Orders that still have a dish waiting to fire or prep: the only ones a COOK FIRST pick can change.
+## The pan at cook c's station while it's still cooking ({} when empty, ready, or c is at the pass).
+func cooking_here(c: int) -> Dictionary:
+	if k == null or c < 0 or c >= k.crew.size() or k.crew[c].out:
+		return {}
+	var s: int = k.crew[c].at
+	if s >= k.pans.size() or k.pans[s].is_empty() or int(k.pans[s].left) <= 0:
+		return {}
+	return k.pans[s]
+
+
+## Another cook who can RUN the window this turn (standing at the pass, or able to walk there), or -1.
+func pass_runner(except: int) -> int:
+	for c in k.crew.size():
+		if c == except or k.crew[c].out or not k.can_act(c, "RUN"):
+			continue
+		# Build 135: a free RUN (RUNNER, unused free action) needs only the walk's AP.
+		var run_ap := 0 if k.is_free(c, "RUN") else 1
+		if k.crew[c].at == Kitchen.PASS_IX or (k.can_act(c, "MOVE") and k.move_cost(c, Kitchen.PASS_IX) + run_ap <= k.crew[c].ap):
+			return c
+	return -1
+
+
+## Why a walk costs less than one AP per station (build 130, Blitzo: discounts went unexplained):
+## "FEET" (LIGHT FEET: first step free), "STRIDE" (LONG STRIDE), "MAX 2" (long walks cap at 2 AP), or "".
+func walk_reason(c: int, i: int) -> String:
+	var from: int = k.crew[c].at
+	var raw := 0
+	for st in range(mini(from, i) + 1, maxi(from, i) + 1):
+		raw += int(k.is_open(st))
+	var capped: int = k.walk_cost(from, i)
+	var perk := ""
+	if k.move_cost(c, i) < capped:
+		perk = "LONG STRIDE" if capped >= 2 and k.has_perk(c, "long_stride") else "LIGHT FEET"
+	if capped < raw:
+		return "MAX 2+" + perk.get_slice(" ", 1) if perk != "" else "MAX 2 AP"
+	return perk
+
+
+## The cost line of a station's walk chip, fitted to width: the cook's own spot says HERE, a discount says why.
+func walk_chip_text(font: Font, c: int, i: int, width: float) -> String:
+	var cr: Dictionary = k.crew[c]
+	if i == cr.at:
+		return _fit(font, "%s HERE" % cr.name, "HERE", width, 13)
+	var cost: int = k.move_cost(c, i)
+	if cost > cr.ap:
+		return _fit(font, "TOO FAR", "FAR", width, 13)
+	if cost == 0:
+		return _fit(font, "FREE STEP", "FREE", width, 13)
+	return _fit(font, "WALK %d AP" % cost, "%d AP" % cost, width, 13)
+
+
+## The line under it: what END TURN does to this cook's stress, in words ("" when nothing changes).
+func stress_change_line(font: Font, c: int, after: int, width: float) -> String:
+	var delta := after - int(k.crew[c].stress)
+	if delta == 0:
+		return ""
+	var tries: Array = ["%+d AT END TURN" % delta, "%+d AT END" % delta, "%+d END" % delta] if delta > 0 else ["%d IF IDLE" % delta, "%d IDLE" % delta, "%d REST" % delta]
+	for t in tries:
+		if font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, UI.font_size(13)).x <= width:
+			return t
+	return tries.back()
+
+
+## The words under a cook's stress meter, fitted to the gap (build 130, Blitzo: stacked cooks' "2/6 -2
+## next" didn't say whose it was or when it lands). Stacked cooks carry their name; the change says
+## when it happens: "+1 AT END" (END TURN adds it) or "-2 IF IDLE" (a rest takes it off).
+func stress_line(font: Font, c: int, after: int, width: float) -> String:
+	var cr: Dictionary = k.crew[c]
+	var cap: int = maxi(1, k.stress_cap)
+	var tired: bool = cr.stress >= k.stress_cap - 2
+	var stacked := k.crew.any(func(o): return o != cr and not o.out and o.at == cr.at)
+	var base := ("TIRED %d/%d" if tired else "STRESS %d/%d") % [cr.stress, cap]
+	var named := "%s %d/%d" % [cr.name, cr.stress, cap]
+	var tries: Array = ([named] if stacked else [base]) + ["%d/%d" % [cr.stress, cap]]
+	for t in tries:
+		if font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, UI.font_size(14)).x <= width:
+			return t
+	return tries.back()
+
+
+func pickable_tickets() -> int:
+	return k.tickets.filter(func(t): return ticket_has_waiting(t)).size()
+
+
+func ticket_has_waiting(t: Dictionary) -> bool:
+	return not t.is_empty() and (t.items as Array).any(func(it): return it.state == "wait")
 
 
 func _stress_seen() -> bool:
@@ -1356,23 +1676,52 @@ func guide_step() -> int:
 	return 4
 
 
+## Pick a cook who can perform the next step now, or reach it with enough AP to act.
+func guide_work_actor() -> int:
+	var order := guide_order()
+	var step := guide_step()
+	if order.is_empty() or step >= 2:
+		return -1
+	var st: int = order.station
+	var pan: Dictionary = k.pans[st]
+	var needed := "PLATE" if not pan.is_empty() else "FIRE"
+	var candidates: Array[int] = [sel]
+	for c in k.crew.size():
+		if c != sel:
+			candidates.append(c)
+	# A dish cooking does not mean the whole line must wait: point to a
+	# different cook's available productive action while its timer counts down.
+	if not pan.is_empty() and pan.left > 0:
+		for c in candidates:
+			if k.action_here(c, false) in ["FIRE", "PLATE", "PREP"]:
+				return c
+		return -1
+	for c in candidates:
+		if k.crew[c].at == st and k.action_here(c, false) == needed:
+			return c
+		if _can_walk(c, st) and k.crew[c].ap - k.move_cost(c, st) >= (0 if k.is_free(c, needed) else 1):
+			return c
+	return -1
+
+
+func guide_actor() -> int:
+	return guide_pass_actor() if guide_step() >= 2 else guide_work_actor()
+
+
 func guide_target() -> String:
 	var order := guide_order()
 	if order.is_empty():
 		return ""
 	var step := guide_step()
-	if guide_runner() >= 0:
-		return "ACT" if guide_runner() == sel else "COOK"
-	if step == 2 and guide_pass_actor() >= 0:
-		return "PASS" if guide_pass_actor() == sel else "COOK"
-	var st: int = order.station if step < 2 else Kitchen.PASS_IX
-	if step == 1 and dish_turns(order.ticket, order.item) > 0:
+	var actor := guide_actor()
+	if actor < 0:
 		return "END"
-	if k.crew[sel].at != st:
-		return Kitchen.STATIONS[st] if k.can_act(sel, "MOVE") and k.move_cost(sel, st) <= k.crew[sel].ap else "END"
-	var needed: String = ["FIRE", "PLATE", "RUN", "RUN"][step]
-	var actual := k.action_here(sel, false)
-	return "ACT" if actual == needed or (step == 0 and actual == "PLATE") else "END"
+	if actor != sel:
+		return "COOK"
+	var st: int = order.station if step < 2 else Kitchen.PASS_IX
+	if step < 2 and not k.pans[st].is_empty() and k.pans[st].left > 0:
+		return "ACT" # the alternate action is already at this cook's station
+	return "ACT" if k.crew[sel].at == st else Kitchen.STATIONS[st]
 
 
 ## Text names the exact next tap even without color; size follows the accessibility setting.
@@ -1382,14 +1731,78 @@ func guide_cue() -> String:
 		return ""
 	var step := guide_step()
 	var target := guide_target()
-	var verb: String = ["FIRE", "PLATE", "WALK TO PASS", "RUN"][step]
 	var runner := guide_runner()
 	if runner >= 0:
 		return ("4/4 %s: TAP RUN" if runner == sel else "4/4 TAP %s, THEN RUN") % k.crew[runner].name
+	var actor := guide_actor()
+	if step < 2:
+		var pan: Dictionary = k.pans[order.station]
+		if not pan.is_empty() and pan.left > 0:
+			if target == "COOK":
+				return "%d/4 COOKING: TAP %s, THEN %s" % [step + 1, k.crew[actor].name, k.action_here(actor, false)]
+			if target == "ACT":
+				return "%d/4 COOKING: TAP %s" % [step + 1, k.action_here(actor, false)]
+			return "%d/4 COOKING %dT: TAP END TURN" % [step + 1, pan.left]
+		var verb := "PLATE" if not pan.is_empty() else "FIRE"
+		if target == "COOK":
+			return "%d/4 TAP %s, THEN %s" % [step + 1, k.crew[actor].name, verb if k.crew[actor].at == order.station else Kitchen.STATIONS[order.station]]
+		if target == "END":
+			return "%d/4 NEED MOVES: TAP END TURN" % (step + 1)
+		return "%d/4 %s T%d: TAP %s" % [step + 1, verb, order.ticket.table, verb if target == "ACT" else target]
 	if target == "COOK":
-		return "3/4 TAP %s, THEN PASS" % k.crew[guide_pass_actor()].name
-	var tap := k.action_here(sel, false) if target == "ACT" else ("END TURN" if target == "END" else target)
-	return "%d/4 %s T%d: TAP %s" % [step + 1, verb, order.ticket.table, tap]
+		return "3/4 TAP %s, THEN PASS" % k.crew[actor].name
+	return "3/4 WALK TO PASS: TAP %s" % ("END TURN" if target == "END" else target)
+
+
+## Context comes from the saved ticket flags, so it appears on the first actual
+## cross-prep order and survives Continue without a new tutorial/save flag.
+func cross_prep_order() -> Dictionary:
+	if service_ended() or k.event != "prep":
+		return {}
+	var orders := k.tickets.duplicate()
+	orders.sort_custom(func(a, b): return a.time < b.time)
+	var picked := k.ticket(pick_tid)
+	if not picked.is_empty():
+		orders.erase(picked)
+		orders.push_front(picked)
+		if pick_ix >= 0 and pick_ix < picked.items.size():
+			var it: Dictionary = picked.items[pick_ix]
+			if it.state == "wait" and (it.has("needs") or (it.get("prepped", false) and Kitchen.PREP_FOR.has(it.dish))):
+				return {"t": picked, "item": it}
+	# Keep the just-prepared dish actionable until FIRE, even across reload.
+	for prepared in [true, false]:
+		for t in orders:
+			for it in t.items:
+				if it.state == "wait" and ((it.get("prepped", false) and Kitchen.PREP_FOR.has(it.dish)) if prepared else it.has("needs")):
+					return {"t": t, "item": it}
+	return {}
+
+
+func cross_prep_cue() -> String:
+	var order := cross_prep_order()
+	if order.is_empty():
+		return ""
+	var it: Dictionary = order.item
+	var dest := Kitchen.station_of(it.dish)
+	if it.has("needs"):
+		var src := int(it.needs)
+		# Build 130: the station's own dish fires before its PREP when it is as urgent (Kitchen.action_here).
+		# Say so while the picked cook stands there, so the cue never contradicts the button.
+		if sel >= 0 and sel < k.crew.size() and not k.crew[sel].out and k.crew[sel].at == src and k.action_here(sel, false) == "FIRE":
+			return "T%d %s: %s FIRES FIRST, THEN PREP" % [order.t.table, it.dish, Kitchen.STATIONS[src]]
+		return "T%d %s: %s, THEN FIRE AT %s" % [order.t.table, it.dish, prep_words(it), dest]
+	return "T%d %s: %s READY, NOW FIRE AT %s" % [order.t.table, it.dish, str(Kitchen.PREP_FOR.get(it.dish, ["", "PREP"])[1]), dest]   # (cross_prep_order skips unpaired dishes)
+
+
+## One way to say a cross-prep dish everywhere (Dec 1, Duff): the ingredient, where it's prepped,
+## and (on tickets, in the title) where the dish fires. "PREP BLUE CHEESE AT COLD".
+func prep_words(it: Dictionary) -> String:
+	return "PREP %s AT %s" % [Kitchen.prep_name(it), Kitchen.STATIONS[int(it.needs)]] if it.has("needs") else ""
+
+
+func cross_prep_station() -> int:
+	var order := cross_prep_order()
+	return -1 if order.is_empty() else int(order.item.get("needs", Kitchen.DISHES[order.item.dish].st))
 
 
 func guide_font_size(font: Font, width: float) -> int:
@@ -1424,16 +1837,21 @@ func ticket_cook_total(t: Dictionary) -> int:
 func _coach_next() -> void:
 	if burn_warning != null and not burn_warning.text.is_empty() and field.size.x < 900:
 		return
-	if k != null and guide_step() < 4:
+	if k != null and (guide_step() < 4 or not cross_prep_cue().is_empty()):
 		return # The first-ticket checklist replaces generic prompts.
 	if k == null or paused or over or between or is_instance_valid(twist_box):
 		return
+	for ch in get_children():   # a stale COOK FIRST goes wherever it sits among the hints (build 130 review)
+		if ch.name == "Coach_pick" and pickable_tickets() < 2 and not ch.is_queued_for_deletion():
+			ch.queue_free()
 	for ch in get_children():
-		if ch.name.begins_with("Coach_"):
+		if ch.name.begins_with("Coach_") and not ch.is_queued_for_deletion():
 			# A hint the player hasn't acted on in COACH_TURNS turns retires, so it never parks over
 			# the line all night (RUSH IT sat through two services in the blind review).
 			if k.turn - int(ch.get_meta("turn", k.turn)) >= COACH_TURNS and ch.has_method("retire"):
 				ch.retire()
+			elif ch.name == "Coach_pick" and pickable_tickets() < 2 and not ch.is_queued_for_deletion():
+				ch.queue_free()   # build 130: stale once fewer than two orders have anything left to pick
 			return
 	for st in _coach_steps():
 		if _coached.get(st[0], false):
@@ -1570,12 +1988,17 @@ func ticket_accessibility_layout(r: Rect2, t: Dictionary) -> Array:
 		var it: Dictionary = t.items[n]
 		var y: float = r.position.y + DISH_ROW0 + n * dish_row_height()
 		var title: String = it.dish + (" %dT" % dish_turns(t, it) if not service_ended() and it.state in ["wait", "cooking"] else "")
-		var sub: String = {"wait": "at " + Kitchen.station_of(it.dish), "cooking": "cooking", "carried": "on the pass", "served": "served"}[it.state]
-		if it.state == "wait" and it.has("needs"):
-			sub = "PREP AT " + Kitchen.STATIONS[int(it.needs)]
-		var title_h := 21.0 + rail_extra() / 6.0
+		# Build 135 (Blitzo: late tickets were hard to read): the station line gets more of the row and
+		# shorter words, so it fits a size you can read on a busy rail.
+		var sub: String = {"wait": Kitchen.station_of(it.dish), "cooking": "COOKING", "carried": "ON PASS", "served": "SERVED"}[it.state]
+		if it.state == "wait" and (it.has("needs") or (it.get("prepped", false) and Kitchen.PREP_FOR.has(it.dish))):
+			# Dec 1 (Duff): ingredient, its station and the dish's station on the card. Two lines: one won't
+			# fit a 122 px card above 8 px. The title carries where it fires; the line under it, the prep.
+			title += " >" + Kitchen.station_of(it.dish)
+			sub = ("%s: %s" % [Kitchen.prep_name(it), Kitchen.STATIONS[int(it.needs)]]) if it.has("needs") else "%s READY" % Kitchen.PREP_FOR[it.dish][1]
+		var title_h := 18.0 + rail_extra() / 6.0
 		lines.append(ticket_text_line("dish", title, Rect2(r.position.x + 6, y, r.size.x - 12, title_h), 15, n))
-		lines.append(ticket_text_line("state", sub, Rect2(r.position.x + 6, y + title_h, r.size.x - 12, dish_row_height() - title_h), 12, n))
+		lines.append(ticket_text_line("state", sub, Rect2(r.position.x + 6, y + title_h, r.size.x - 12, dish_row_height() - title_h), 13, n))
 	if t.big and not service_ended():
 		lines.append(ticket_text_line("total", "COOK TOTAL %dT" % ticket_cook_total(t), Rect2(r.position.x + 2, r.end.y - 23, r.size.x - 4, 22), 11))
 	return lines
@@ -1662,6 +2085,7 @@ var _pointer := -2  # -2 none, -1 mouse, >=0 touch index
 var _press_pos := Vector2.ZERO
 var _drag_pos := Vector2.ZERO
 var _press_cook := -1
+var _press_cook_zone := false
 var _press_rail := false
 var _dragging := false
 
@@ -1725,6 +2149,7 @@ func _begin_gesture(id: int, p: Vector2) -> void:
 	_press_pos = p
 	_drag_pos = p
 	_press_cook = cook_at(p)
+	_press_cook_zone = cook_zone(p)
 	_press_rail = p.y >= _rail_y() and p.y < ticket_rect(0).end.y
 
 
@@ -1742,6 +2167,7 @@ func _end_gesture(id: int, p: Vector2) -> void:
 		return
 	_move_gesture(id, p)
 	var c := _press_cook
+	var press_cook_zone := _press_cook_zone
 	var dragged := _dragging
 	var delta := p - _press_pos
 	var swipe := _press_rail and absf(delta.x) >= 45.0 and absf(delta.x) > absf(delta.y)
@@ -1767,7 +2193,7 @@ func _end_gesture(id: int, p: Vector2) -> void:
 	elif short_tap:
 		if c >= 0 and not k.crew[c].out:
 			_select_cook(c)
-		elif cook_at(p) < 0 and (end_station < 0 or start_station == end_station):
+		elif not press_cook_zone and not cook_zone(p) and (end_station < 0 or start_station == end_station):
 			tap(p)
 
 
@@ -1832,6 +2258,16 @@ func cook_nameplate(c: int) -> String:
 	return "%s L%d %s%s" % [cr.name, (cr.perks as Array).size() + 1, "TO " if moving else "/ ", Kitchen.STATIONS[cr.at]]
 
 
+# A small buffer around portraits absorbs ambiguous gaps instead of issuing a walk.
+func cook_zone(p: Vector2) -> bool:
+	for c in k.crew.size():
+		if not k.crew[c].out and Rect2(cook_visual_pos(c) - Vector2(62, 55), Vector2(124, 123)).has_point(p):
+			return true
+		if not k.crew[c].out and cook_moving(c) and Rect2(cook_settled_pos(c) - Vector2(62, 55), Vector2(124, 123)).has_point(p):
+			return true   # a walking cook's landing spot never becomes a station tap under the finger
+	return false
+
+
 func cook_at(p: Vector2) -> int:
 	var best := -1
 	var distance := INF
@@ -1848,7 +2284,37 @@ func cook_at(p: Vector2) -> int:
 				distance = d
 			else:
 				second = minf(second, d)
-	return best if second - distance > 8.0 else -1
+	if best >= 0:
+		return best if second - distance > 8.0 else -1
+	# Build 130 (Blitzo): a walking portrait slid out from under the finger. Where it is heading
+	# is that cook's target too, unless another portrait is drawn there (then nobody: ambiguous).
+	return cook_heading_to(p)
+
+
+## The one walking cook whose settled spot (where the portrait is going) holds p, or -1.
+func cook_heading_to(p: Vector2) -> int:
+	var hit := -1
+	for c in k.crew.size():
+		if k.crew[c].out or not cook_moving(c):
+			continue
+		if Rect2(cook_settled_pos(c) - Vector2(55, 55), Vector2(110, 123)).has_point(p):
+			if hit >= 0:
+				return -1
+			hit = c
+	return hit
+
+
+func cook_moving(c: int) -> bool:
+	return _cook_draw.has(c) and (_cook_draw[c] as Vector2).distance_to(cook_pos(c)) > 2.0
+
+
+## Where cook c's portrait comes to rest: its lane once every walk has finished.
+func cook_settled_pos(c: int) -> Vector2:
+	var keep := _cook_draw
+	_cook_draw = {}
+	var pos := cook_visual_pos(c)
+	_cook_draw = keep
+	return pos
 
 
 func _select_cook(c: int) -> void:
@@ -1883,6 +2349,8 @@ func tap(p: Vector2) -> void:
 	if cook >= 0:
 		_select_cook(cook)
 		return
+	if cook_zone(p):
+		return
 	var i := station_at(p)
 	if i < 0:
 		return
@@ -1891,13 +2359,40 @@ func tap(p: Vector2) -> void:
 			note.text = "%s OPENS IN SERVICE %d" % [Kitchen.STATIONS[i], Kitchen.OPENS[i]]
 		return
 	if k.crew[sel].at == i:
-		return  # actions are committed only through the contextual button
+		_here_feedback(i)   # actions are committed only through the contextual button; say so (build 130)
+		return
 	if _move_undoable(sel, i):
 		_sync_guide_actor(false)
 		get_node("/root/Audio").sfx("click")
 		_after_move()
 	else:
 		_too_far(i)
+
+
+## A tap on the station the picked cook already stands at: never an action, never AP, but never silent.
+## Build 130 (Blitzo): tapping a pan before it was up did nothing and said nothing.
+func _here_feedback(i: int) -> void:
+	var cr: Dictionary = k.crew[sel]
+	var pan := cooking_here(sel)
+	var a := k.action_here(sel, false)
+	var msg := ""
+	var word := ""
+	if not pan.is_empty():
+		msg = "%s: %s NOT UP YET. PLATE IN %d" % [cr.name, pan.dish, int(pan.left)]
+		word = "NOT READY"
+	elif a != "":
+		msg = "%s IS HERE: TAP %s BELOW" % [cr.name, a]
+		word = "USE " + a
+	else:
+		msg = "%s IS ALREADY AT %s" % [cr.name, Kitchen.STATIONS[i]]
+		word = "HERE"
+	if note != null:
+		note.text = msg
+	var r := station_rect(i)
+	_fx_text(Vector2(r.get_center().x, r.position.y - 6), word, UI.key("warn"), 22)
+	if not pan.is_empty():
+		get_node("/root/Audio").sfx("bad")
+	field.queue_redraw()
 
 
 ## Inspect every active order and the NEXT demand without advancing the service.
@@ -1919,7 +2414,7 @@ func open_rail() -> void:
 		var t: Dictionary = orders[i]
 		var parts: Array[String] = []
 		for it in t.items:
-			parts.append("%s (%dT) — %s" % [it.dish, dish_turns(t, it), ("PREP " + Kitchen.STATIONS[int(it.needs)] if it.has("needs") else Kitchen.station_of(it.dish)) if it.state == "wait" else ("ON PASS" if it.state == "carried" else it.state.to_upper())])
+			parts.append("%s (%dT) — %s" % [it.dish, dish_turns(t, it), ((prep_words(it) + " > " + Kitchen.station_of(it.dish)) if it.has("needs") else Kitchen.station_of(it.dish)) if it.state == "wait" else ("ON PASS" if it.state == "carried" else it.state.to_upper())])
 		var b := UI.button("T%d  |  %d MIN%s\n%s" % [t.table, t.time, ("  URGENT" if t.time <= 2 else "") + ("  VIP" if t.get("vip", false) else ("  BIG" if t.big else "")), "\n".join(parts) + ("\nCOOK TOTAL %dT" % ticket_cook_total(t) if t.big else "")], func():
 			pick_tid = t.id
 			pick_ix = -1
@@ -2128,7 +2623,7 @@ func occupied_status(i: int) -> String:
 				count += 1
 				if it.dish == k.pans[i].dish:
 					duplicates += 1
-	return "%d QUEUED (%d SAME)" % [count, duplicates] if duplicates > 0 else ("%d QUEUED" % count if count > 0 else "OCCUPIED")
+	return "%d QUEUED (%d SAME)" % [count, duplicates] if duplicates > 0 else ("%d QUEUED" % count if count > 0 else "PAN BUSY")
 
 
 func manned(i: int) -> bool:
@@ -2148,7 +2643,7 @@ func _draw_field(f: Control) -> void:
 	var pad := 10.0
 	var urgent := urgent_tid()
 	var ticket_ink := ink if UI.contrast() else MenuArt.PAPER_INK
-	var ticket_dim := UI.DIM if UI.contrast() else Color("66594c")
+	var ticket_dim := UI.DIM if UI.contrast() else Color("4d4236")   # build 135: darker, read on cream at a glance
 	for i in mini(shown.size(), 4):
 		var t: Dictionary = shown[i]
 		var r := ticket_rect(i)
@@ -2161,7 +2656,7 @@ func _draw_field(f: Control) -> void:
 		if tone == "bad" and not (paused or over or between) and not _settings.get_value("low_graphics"):   # about to walk: the frame throbs
 			var throb := 0.5 + 0.5 * sin(Time.get_ticks_msec() / 120.0)
 			f.draw_rect(r.grow(3.0 + 3.0 * throb), Color(UI.key("bad"), 0.5 * throb), false, 3.0)
-		if not service_ended() and t.id == pick_tid:   # picked: a thick accent frame plus a tab on the bottom (shape, not colour alone)
+		if not service_ended() and t.id == pick_tid and ticket_has_waiting(t):   # picked (and something still waits to fire): a thick accent frame plus a tab on the bottom (shape, not colour alone)
 			f.draw_rect(r.grow(4.0), UI.ACCENT, false, 4.0)
 			if not t.big:
 				f.draw_rect(Rect2(r.position.x, r.end.y - 26, r.size.x, 26), UI.ACCENT)
@@ -2169,12 +2664,12 @@ func _draw_field(f: Control) -> void:
 		var header_w := (r.size.x - 12) / 3.0
 		draw_ticket_line(f, font, ticket_text_line("table", "T%d" % t.table, Rect2(r.position + Vector2(6, 3), Vector2(header_w, 30)), 18), ticket_ink)
 		if t.big:
-			var flag := "PICK" if t.id == pick_tid else ("VIP" if t.get("vip", false) else ("CRIT" if t.get("critic", false) else "BIG"))
+			var flag := "PICK" if t.id == pick_tid and ticket_has_waiting(t) else ("VIP" if t.get("vip", false) else ("CRIT" if t.get("critic", false) else "BIG"))
 			draw_ticket_line(f, font, ticket_text_line("flag", flag, Rect2(r.position + Vector2(6 + header_w, 3), Vector2(header_w, 30)), 11), ticket_ink, true)
 		for tag in ["vip", "critic"]:   # tonight's twist: a word band on the bottom plus a doubled frame
 			if t.get(tag, false):
 				f.draw_rect(r.grow(-6.0), MenuArt.FLAME, false, 2.0)
-			if t.get(tag, false) and t.id != pick_tid and not t.big:   # picked: the COOK FIRST tab wins the band
+			if t.get(tag, false) and (t.id != pick_tid or not ticket_has_waiting(t)) and not t.big:   # picked: the COOK FIRST tab wins the band
 				f.draw_rect(Rect2(r.position.x, r.end.y - 26, r.size.x, 26), MenuArt.FLAME)
 				f.draw_string(font, Vector2(r.position.x, r.end.y - 7), tag.to_upper(), HORIZONTAL_ALIGNMENT_CENTER, r.size.x,
 					UI.font_size(13), MenuArt.PAPER_INK)
@@ -2199,8 +2694,10 @@ func _draw_field(f: Control) -> void:
 					f.draw_line(box.position + Vector2(0, box.size.y / 2), box.position + Vector2(dw, box.size.y / 2), ticket_dim, 2.0)
 			else:
 				var sc: Color = UI.key("warn") if it.state == "wait" else (UI.key("info") if it.state != "served" else UI.DIM)
+				if it.state == "wait" and it.has("needs"):
+					sc = UI.key("bad")   # an ingredient to PREP first: the one line that changes the plan (plus its "PREP:" word)
 				if not UI.contrast():
-					sc = ticket_dim if it.state == "served" else sc.darkened(0.60)
+					sc = ticket_dim if it.state == "served" else sc.darkened(0.68)
 				draw_ticket_line(f, font, line, sc)
 	_plate(f, Rect2(pad - 6, y0 + 218 + rail_extra(), f.size.x - 2 * pad + 12, 30))
 	var more_w := 0.0
@@ -2224,9 +2721,11 @@ func _draw_field(f: Control) -> void:
 	f.draw_string(font, Vector2(pad, y0 + 240 + rail_extra()), ("SWIPE %d–%d/%d" % [rail_off + 1, mini(rail_off + 4, k.tickets.size()), k.tickets.size()] if k.tickets.size() > 4 and not service_ended() else next_line(font, f.size.x - 20 - more_w)), HORIZONTAL_ALIGNMENT_LEFT, f.size.x - 20 - more_w, UI.font_size(18), ink)
 	# Explicit step and tap: a dark strip, scaled text and a separate target outline.
 	var cue := guide_cue()
+	if cue.is_empty():
+		cue = cross_prep_cue()
 	if not cue.is_empty() and (f.size.x >= 900 or burn_warning == null or burn_warning.text.is_empty()):
 		var box := Rect2(10, y0 + 270 + rail_extra(), f.size.x - 20, 28)
-		var fs := guide_font_size(font, box.size.x - 12)
+		var fs := fit_scaled_text(font, cue, box.size - Vector2(12, 2), 18) if not cross_prep_cue().is_empty() else guide_font_size(font, box.size.x - 12)
 		f.draw_rect(box, Color.BLACK)
 		f.draw_rect(box, ink, false, 2.0)
 		f.draw_string(font, box.position + Vector2(0, (box.size.y - font.get_height(fs)) / 2.0 + font.get_ascent(fs)), cue, HORIZONTAL_ALIGNMENT_CENTER, box.size.x, fs, ink)
@@ -2235,7 +2734,7 @@ func _draw_field(f: Control) -> void:
 	for i in Kitchen.STATIONS.size():
 		var r := station_rect(i)
 		var here: bool = k.crew[sel].at == i
-		var guided: bool = guide_target() == Kitchen.STATIONS[i]
+		var guided: bool = guide_target() == Kitchen.STATIONS[i] or (cross_prep_station() == i and (f.size.x >= 900 or burn_warning == null or burn_warning.text.is_empty()))
 		if not k.is_open(i) and r.size.x < 60.0:   # a narrow closed slot: dim, with the service it opens in
 			f.draw_rect(r, Color(UI.panel_color(), 0.45))
 			f.draw_rect(r, Color("4a5878"), false, 2.0)
@@ -2344,7 +2843,7 @@ func _draw_field(f: Control) -> void:
 	if not service_ended() and not k.crew[command_cook].out and k.can_act(command_cook, "MOVE"):   # spent: the button already says NO MOVES
 		var me: Dictionary = k.crew[command_cook]
 		for i in Kitchen.STATIONS.size():
-			if i == me.at or not k.is_open(i):
+			if not k.is_open(i):
 				continue
 			var r := station_rect(i)
 			var cost: int = k.move_cost(command_cook, i)
@@ -2352,13 +2851,22 @@ func _draw_field(f: Control) -> void:
 			# The chip takes over the name row while a cook is picked (name + cost): above it a coach hint
 			# hid it, at the foot it hid UP! / PLATE NOW (fresh-eyes PR #30).
 			var nm: String = Kitchen.STATIONS[i] + (" x2" if i < Kitchen.PASS_IX and k.batch_at(i) == 2 else "")
-			var wl := _fit(font, "TOO FAR" if far else ("FREE STEP" if cost == 0 else "WALK %d" % cost), "FAR" if far else ("FREE" if cost == 0 else "W%d" % cost), r.size.x - 8, 13)
-			var chip := Rect2(r.position.x + 3, r.position.y + 3, r.size.x - 6, 36)   # two lines: the name, then the cost
-			var tone_c: Color = UI.key("bad") if far else UI.key("info")
+			var wl := walk_chip_text(font, command_cook, i, r.size.x - 8)
+			var why := walk_reason(command_cook, i) if i != me.at and not far else ""
+			var why_fs := 12
+			while why != "" and why_fs > 10 and font.get_string_size(why, HORIZONTAL_ALIGNMENT_LEFT, -1, UI.font_size(why_fs)).x > r.size.x - 8:
+				why_fs -= 1
+			if why != "" and font.get_string_size(why, HORIZONTAL_ALIGNMENT_LEFT, -1, UI.font_size(why_fs)).x > r.size.x - 8:
+				why = why.get_slice("+", 1) if why.contains("+") else why.get_slice(" ", why.get_slice_count(" ") - 1)   # build 135: never under 10 px; keep the perk word
+			# two lines: the name, then the cost; a third says why a walk is cheaper than its stations (build 130)
+			var chip := Rect2(r.position.x + 3, r.position.y + 3, r.size.x - 6, 52 if why != "" else 36)
+			var tone_c: Color = UI.ACCENT if i == me.at else (UI.key("bad") if far else UI.key("info"))
 			f.draw_rect(chip, Color(0.03, 0.04, 0.06, 0.92))
 			f.draw_rect(chip, tone_c, false, 2.0)
 			f.draw_string(font, chip.position + Vector2(0, 15), nm, HORIZONTAL_ALIGNMENT_CENTER, chip.size.x, UI.font_size(13), ink)
 			f.draw_string(font, chip.position + Vector2(0, 31), wl, HORIZONTAL_ALIGNMENT_CENTER, chip.size.x, UI.font_size(13), tone_c)
+			if why != "":
+				f.draw_string(font, chip.position + Vector2(0, 47), why, HORIZONTAL_ALIGNMENT_CENTER, chip.size.x, UI.font_size(why_fs), ink)
 	# Membership is visible even while walking and when settled portraits spill left of PASS.
 	# Draw all branches behind portraits; a light stroke with dark outline is not colour-dependent.
 	for c in k.crew.size():
@@ -2379,7 +2887,7 @@ func _draw_field(f: Control) -> void:
 			f.draw_string(font, pos + Vector2(-COOK_R - 20, -2), cr.name, HORIZONTAL_ALIGNMENT_CENTER, COOK_R * 2 + 40, UI.font_size(15), UI.DIM)
 			f.draw_string(font, pos + Vector2(-COOK_R - 20, 16), "QUIT", HORIZONTAL_ALIGNMENT_CENTER, COOK_R * 2 + 40, UI.font_size(15), UI.key("bad"))
 			continue
-		if c == sel or (guide_target() == "COOK" and c == guide_pass_actor()):
+		if c == sel or (guide_target() == "COOK" and c == guide_actor()):
 			f.draw_arc(pos, COOK_R + 7.0, 0.0, TAU, 48, UI.ACCENT, 4.0)
 			f.draw_rect(Rect2(pos - Vector2(39, 54), Vector2(78, 104)), UI.ACCENT, false, 2.0)
 		var near_cap: bool = cr.stress >= k.stress_cap - 2   # 8.5 plan #3: the face itself warns, not just the meter
@@ -2420,7 +2928,14 @@ func _draw_field(f: Control) -> void:
 		# Stress: one box per point up to the cap (full = they quit), and the count in words under it.
 		# Blind review #3: the thin bar went unseen, and stress is what loses most first nights.
 		var cap: int = maxi(1, k.stress_cap)
-		var sw := 76.0
+		# As wide as the gap to the next cook allows: two plates side by side ran together. Build 130
+		# (Blitzo): stacked cooks' meters read as one, so the boxes keep to the same width as the plate.
+		var pw := 100.0
+		for o in k.crew.size():
+			if o != c and not k.crew[o].out:
+				pw = minf(pw, absf(cook_visual_pos(o).x - pos.x) - 6.0 if absf(cook_visual_pos(o).y - pos.y) < 60.0 else pw)
+		pw = maxf(pw, 44.0)
+		var sw := minf(76.0, pw - 4.0)
 		var seg := sw / cap
 		var tired: bool = cr.stress >= k.stress_cap - 2
 		var tone := "bad" if tired else ("warn" if cr.stress > 0 else "good")
@@ -2435,17 +2950,12 @@ func _draw_field(f: Control) -> void:
 			elif b >= after and b < cr.stress:
 				f.draw_rect(box, UI.key("good"), false, 2.0)
 		if cr.hand.is_empty():   # (a carried plate's name, or the event line, sits here instead)
-			# As wide as the gap to the next cook allows: two plates side by side ran together.
-			var pw := 100.0
-			for o in k.crew.size():
-				if o != c and not k.crew[o].out:
-					pw = minf(pw, absf(cook_pos(o).x - pos.x) - 6.0 if absf(cook_pos(o).y - pos.y) < 60.0 else pw)
-			pw = maxf(pw, 44.0)
-			var dl := "" if after == cr.stress else (" %+d next" % (after - cr.stress))
-			var sl := ("TIRED %d/%d" if tired else "STRESS %d/%d") % [cr.stress, cap] + dl
-			sl = _fit(font, sl, "%d/%d%s" % [cr.stress, cap, dl], pw - 4, 14)
-			if not dl.is_empty() and font.get_string_size(sl, HORIZONTAL_ALIGNMENT_LEFT, -1, UI.font_size(14)).x > pw - 4:
-				sl = "%d/%d" % [cr.stress, cap] # Never show a bare, ambiguous delta.
+			var sl := stress_line(font, c, after, pw - 4)
+			var sc := stress_change_line(font, c, after, pw - 4)
+			if sc != "":
+				_plate(f, Rect2(pos.x - pw / 2, pos.y + COOK_R + 66, pw, 18))
+				f.draw_string(font, Vector2(pos.x - pw / 2, pos.y + COOK_R + 80), sc, HORIZONTAL_ALIGNMENT_CENTER, pw,
+					UI.font_size(13), UI.key("bad") if after > cr.stress else UI.key("good"))
 			_plate(f, Rect2(pos.x - pw / 2, pos.y + COOK_R + 44, pw, 22))
 			f.draw_string(font, Vector2(pos.x - pw / 2, pos.y + COOK_R + 61), sl, HORIZONTAL_ALIGNMENT_CENTER, pw,
 				UI.font_size(14), UI.key("bad") if after > cr.stress else (UI.key(tone) if cr.stress > 0 else ink))
@@ -2595,14 +3105,17 @@ func game_over() -> void:
 	var reason := UI.label(why, 26, UI.key("bad"))
 	reason.name = "Reason"
 	sheet_box.add_child(reason)
-	sheet_box.add_child(UI.label("Service %d, %d tickets out tonight" % [level, score], 22))
-	var fresh := UI.label("RETRY keeps your upgrades and bank.\nNEW NIGHT starts back at service 1.", 20, UI.DIM)
+	sheet_box.add_child(UI.label(("Lost on %s, %d tickets out this week" % [day_name(level), score]) if in_week() else ("%s, %d tickets out tonight" % [service_title(level).capitalize(), score]), 22))
+	if in_week():
+		sheet_box.add_child(week_strip(level))
+	var fresh := UI.label("RETRY keeps your upgrades and bank.\nNEW WEEK starts back on Monday, service 1.", 20, UI.DIM)
 	fresh.name = "Fresh"
 	sheet_box.add_child(fresh)
 	# 8.5 pass: a loss keeps a foothold. RETRY replays the service you lost with tonight's upgrades.
-	var retry := MenuArt.primary(UI.button("RETRY SERVICE %d" % level, retry_service, 88))
+	var retry := MenuArt.primary(UI.button(("RETRY %s" % day_name(level)) if in_week() else "RETRY SERVICE %d" % level, retry_service, 88))
 	retry.name = "Retry"
-	var again := UI.button("NEW NIGHT", func(): get_node("/root/Loader").go("res://scenes/game.tscn"), 88)
+	var again := UI.button("NEW WEEK", func(): get_node("/root/Loader").go("res://scenes/game.tscn"), 88)
+	again.name = "NewWeek"
 	var title := UI.button("TITLE", quit_to_title)
 	sheet_box.add_child(retry)
 	sheet_box.add_child(again)
@@ -2615,7 +3128,7 @@ func game_over() -> void:
 ## Replay the service that was lost: same night, same bank and upgrades, fresh tickets.
 func retry_service() -> void:
 	_save.write({"level": level, "score": _night_before, "cash": cash, "chef_pressure": chef_pressure, "perks": perks.duplicate(),
-		"cook_perks": cook_perks.duplicate(true), "cook_xp": cook_xp.duplicate()})   # earned perks stay; a pending pick was for the service you beat; a walked-out cook comes back
+		"cook_perks": cook_perks.duplicate(true), "cook_xp": cook_xp.duplicate(), "mode": mode, "week": week_grades.duplicate(), "week_walks": week_walks.duplicate()})   # earned perks stay; a pending pick was for the service you beat; a walked-out cook comes back
 	get_node("/root/Loader").go("res://scenes/game.tscn")
 
 

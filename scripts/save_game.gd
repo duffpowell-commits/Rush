@@ -7,7 +7,7 @@ extends Node
 ## Writes go to a temp file first, then replace the real one, so a kill mid-write can't leave
 ## a half-written save.
 
-const VERSION := 9   # 6: paid third-cook ownership no longer expires; migrate prior hires
+const VERSION := 10   # 10 (Dec 1): Mon-Sat week ("mode", "week" grades); 6: paid third-cook ownership no longer expires; migrate prior hires
 # 2 (Rush, Nov 25): adds "kitchen", the service in progress; "lives" dropped
 # 3 (Rush, Nov 25 playtest): the kitchen gains a pass "window"; plates in a cook's hand move onto it
 # 5 (Rush, Nov 25): a COLD station before the pass (PASS 3 -> 4, a 4th pan); a service saved before it
@@ -116,4 +116,11 @@ func _migrate(d: Dictionary) -> Dictionary:
 			if not active.has("walk_limit"):
 				active["walk_limit"] = 4 if (d.get("perks", []) as Array).has("comps") else 3
 		d["_version"] = 9
+	if int(d.get("_version", 1)) < 10:
+		# The Mon-Sat week (build 135 candidate). A night saved past Saturday was already an endless run;
+		# earlier days' grades weren't kept, so their chips read OK instead of a letter.
+		d["mode"] = "endless" if int(d.get("level", 1)) > 6 else "week"
+		d["week"] = []
+		d["week_walks"] = []
+		d["_version"] = 10
 	return d

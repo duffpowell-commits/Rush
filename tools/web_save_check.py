@@ -136,13 +136,13 @@ if __name__ == "__main__":
         old = save_matching(page, lambda s: s.get('kitchen', {}).get('turn', 0) > 0)
         shot(page, 'saved_active_turn')
         page.reload(wait_until='load')
-        find(page, r'^CONTINUE.*SERVICE 1')
+        find(page, r'^CONTINUE.*MONDAY')
         shot(page, 'reload_title')
         find(page, r'^NEW GAME$', tap=True)
         find(page, r'^KEEP NIGHT$')
         shot(page, 'discard_confirmation')
         find(page, r'^KEEP NIGHT$', tap=True)
-        find(page, r'^CONTINUE.*SERVICE 1', tap=True)
+        find(page, r'^CONTINUE.*MONDAY', tap=True)
         find(page, r'^PAUSE$', tap=True)
         find(page, r'^RESUME$')
         resumed = save_matching(page, lambda s: s.get('_saved_at', 0) > old['_saved_at'] and
@@ -161,7 +161,7 @@ if __name__ == "__main__":
         assert fresh['level'] == 1 and fresh['cash'] == 0 and not fresh['perks']
         shot(page, 'discarded_fresh_night')
         page.reload(wait_until='load')
-        find(page, r'^CONTINUE.*SERVICE 1', tap=True)
+        find(page, r'^CONTINUE.*MONDAY', tap=True)
         find(page, r'^PAUSE$', tap=True)
         find(page, r'^RESUME$')
         save_matching(page, lambda s: s.get('_saved_at', 0) > fresh['_saved_at'] and

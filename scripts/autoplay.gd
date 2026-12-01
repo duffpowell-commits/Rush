@@ -388,7 +388,21 @@ func _run() -> void:
 	await _frames(2)
 	_check(pr.position.y >= 0.0 and pr.end.y <= vh and critic_txt == "CRITIC WALKED  -8",
 		"GRADE FIT PASS (worst-case sheet at HUGE text with the critic's stamp '%s': %d px of %d)" % [critic_txt, int(pr.size.y), int(vh)])
-	var graded: bool = game.between and grade_node != null and _find("NEXT SERVICE") != null
+	var graded: bool = game.between and grade_node != null and _find("NEXT: ") != null
+	# The week (build 135 candidate): service 1 is Monday; its sheet names the day, shows the strip with
+	# Monday's grade, and NEXT SERVICE names Tuesday. Same tickets and formulas as before.
+	var sheet_head: Label = game.find_child("SheetHead", true, false)
+	var strip: Node = game.find_child("WeekStrip", true, false)
+	var mon: Label = strip.get_node_or_null("Day1") if strip != null else null
+	var next_b: Button = game.find_child("NextService", true, false)
+	_check(game.mode == "week" and sheet_head != null and sheet_head.text == "MONDAY DONE" and mon != null and mon.text.ends_with(game.k.grade())
+		and next_b != null and next_b.text == "NEXT: TUESDAY" and game.week_grades == [game.k.grade()],
+		"WEEK PASS (Monday served: '%s', strip '%s', next '%s')" % [sheet_head.text if sheet_head else "-", mon.text.replace("\n", " ") if mon else "-", next_b.text.replace("\n", " ") if next_b else "-"])
+	# Duff, Dec 1 ("do d and c"): the week's grade averages the six days; stars are week served, no walks, grade A+.
+	var G: GDScript = game.get_script()
+	_check(G.week_grade(["A", "A", "B", "A", "A+", "A"]) == "A" and G.week_stars(["A", "A", "B", "A", "A+", "A"], [0, 0, 0, 0, 0, 0]) == 3
+		and G.week_stars(["C", "C", "C", "C", "C", "C"], [0, 1, 0, 0, 0, 0]) == 1,
+		"STARS PASS (A week, no walks: 3 stars; a C week with a walk: 1)")
 	# Tips carry over: they're banked, the SHOP spends them, the upgrade shapes service 2 and is saved.
 	var tips1: int = game.k.tips
 	var bonus1: int = Kitchen.GRADE_BONUS.get(game.k.grade(), 10)
@@ -407,14 +421,14 @@ func _run() -> void:
 	_check(new_gone, "SHOP NEW PASS (NEW! before the visit, then '%s')" % (shop_b.text if shop_b != null else "-"))
 	await _tray_checks(game, pst)
 	await _polish_checks(game)
-	await _click("NEXT SERVICE")
+	await _click("NEXT: ")
 	await _frames(5)
 	# 8.5 plan #4 (Duff: perks earned "like a level up system"): the hardest worker picks one of three.
 	var lvl_head: String = ""   # the sheet's title, read off the perk buttons' sheet
 	var perk_probe: Array = game.find_children("Perk_*", "", true, false)
 	if not perk_probe.is_empty():
 		for ch in perk_probe[0].get_parent().get_children():
-			if ch is Label and String(ch.text).begins_with("LEVEL UP"):
+			if ch is Label and String(ch.text).begins_with("PERK REWARD"):
 				lvl_head = ch.text
 	var who: String = game.levelup
 	var perk_bs: Array = game.find_children("Perk_*", "", true, false)
@@ -424,7 +438,7 @@ func _run() -> void:
 	if not perk_bs.is_empty():
 		await _click_node(perk_bs[0])
 	await _frames(5)
-	_check(lvl_head == "LEVEL UP: " + who and who != "" and perk_bs.size() == 3 and lv_saved and (game.cook_perks.get(who, []) as Array).has(pid)
+	_check(lvl_head == "PERK REWARD: " + who and who != "" and perk_bs.size() == 3 and lv_saved and (game.cook_perks.get(who, []) as Array).has(pid)
 		and game.k.crew.any(func(cr): return cr.name == who and (cr.perks as Array).has(pid)) and game.levelup == "",
 		"LEVELUP PASS (%s levelled up, picked %s of %d, it rides into service 2, the pick was saved) [%s %s %s %s %s]" % [who, pid, perk_bs.size(),
 			lvl_head, lv_saved, str(game.cook_perks), game.k.crew.map(func(cr): return cr.perks), game.levelup])
@@ -545,21 +559,22 @@ func _run() -> void:
 		await _frames(1)
 		waited += 1
 	await _frames(10)
-	var guarded: bool = game.over and game.find_child("Reason", true, false) != null and _find("NEW NIGHT") == null   # a beat before it takes taps (stray board taps restarted the night)
+	var guarded: bool = game.over and game.find_child("Reason", true, false) != null and _find("NEW WEEK") == null   # a beat before it takes taps (stray board taps restarted the night)
 	await get_tree().create_timer(1.2).timeout
 	_shot("gameover")
 	var reason: Node = game.find_child("Reason", true, false)
 	var fresh: Node = game.find_child("Fresh", true, false)
-	_check(fresh != null and "service 1" in fresh.text and guarded and game.over and _find("NEW NIGHT") != null and not get_node("/root/Save").exists() and reason != null and "WALKED" in reason.text,
-		"GAMEOVER PASS (game over screen says why, NEW NIGHT waits a beat and says it starts at service 1, save cleared)")
+	_check(fresh != null and "service 1" in fresh.text and guarded and game.over and _find("NEW WEEK") != null and not get_node("/root/Save").exists() and reason != null and "WALKED" in reason.text,
+		"GAMEOVER PASS (game over screen says why, NEW WEEK waits a beat and says it starts Monday, service 1, save cleared)")
 	# 8.5 pass: RETRY replays the lost service with tonight's bank and upgrades.
 	var lost_lvl: int = game.level
 	game.cash = 77
 	game.perks = ["tray"]
 	var perks_lost: Array = game.perks.duplicate()
-	var retry_ok: bool = _find("RETRY SERVICE %d" % lost_lvl) != null
+	var retry_name: String = ("RETRY " + game.day_name(lost_lvl)) if game.in_week() else "RETRY SERVICE %d" % lost_lvl
+	var retry_ok: bool = _find(retry_name) != null
 	var old_game: Node = game
-	await _click("RETRY SERVICE")
+	await _click("RETRY")
 	for i in 600:
 		if get_tree().current_scene != old_game and get_tree().current_scene != null and get_tree().current_scene.name == "Game":
 			break
@@ -567,7 +582,7 @@ func _run() -> void:
 	await _frames(5)
 	game = get_tree().current_scene
 	_check(retry_ok and game != old_game and game.level == lost_lvl and game.cash == 77 and game.perks == perks_lost and not game.over and game.k.served == 0,
-		"RETRY PASS (RETRY SERVICE %d replays it with $%d and %s kept)" % [game.level, game.cash, str(game.perks)])
+		"RETRY PASS (%s replays service %d with $%d and %s kept)" % [retry_name, game.level, game.cash, str(game.perks)])
 	# THIRD COOK: a one-time $45 purchase, celebrated with the existing crew art.
 	game.cash = 300
 	var t_before: int = game.tickets_for(game.level)
@@ -676,6 +691,7 @@ func _run() -> void:
 	game.gone = []
 	game._new_service()
 	_check(gone_ok and game.k.crew.size() == 2, "GONE PASS (MO walked out: the next service is DEV alone, saved; cleared, both back)")
+	await _cross_prep_checks(game)
 	get_node("/root/Save").clear()
 	game.over = true   # leave without a checkpoint, so the title has no CONTINUE
 	game.quit_to_title()
@@ -696,6 +712,27 @@ func _run() -> void:
 		await _click_node(get_tree().current_scene.find_child("Version", true, false))
 	await _frames(10)
 	_check(_find("GOD MODE") != null, "DEBUG PASS (dev menu opens)")
+	# Why: prove the force-twist control exists and pins CROSS PREP, then put it back to RANDOM
+	# so the rest of autoplay (and later natural-roll checks in a fresh run) stay unchanged.
+	var dm: Node = get_node("/root/DebugMenu")
+	var twist_was: String = dm.forced_twist
+	var saw_force: bool = _find("FORCE TWIST (S4+): RANDOM") != null
+	await _click("FORCE TWIST (S4+): RANDOM")
+	# Cycle to CROSS PREP (EVENT_IDS order: tour, fritz, vip, critic, heat, party, prep).
+	for i in 7:
+		if dm.forced_twist == "prep":
+			break
+		await _click(dm._twist_label())
+	var pinned := Kitchen.new()
+	pinned.start(4, 1, dm.forced_twist)
+	var force_ok: bool = saw_force and dm.forced_twist == "prep" and pinned.event == "prep"
+	dm.forced_twist = ""
+	if dm.box != null:
+		for child in dm.box.get_children():
+			if child is Button and str(child.text).begins_with("FORCE TWIST"):
+				child.text = dm._twist_label()
+				break
+	_check(force_ok and dm.forced_twist == twist_was, "FORCE TWIST PASS (S4+ pin CROSS PREP, then back to RANDOM)")
 	_shot("debug_menu")
 
 	# 3D character standard (docs/MOVEMENT_3D.md): full range of movement, every system proven.
@@ -1424,8 +1461,16 @@ func _polish_checks(game: Node) -> void:
 	await _frames(2)
 	var prepped: bool = not kk.tickets[0].items[0].has("needs") and kk.tickets[0].items[0].get("prepped", false)
 	kk.crew[0].at = 3
-	_check(prep_btn.contains("PREP STEAK STRIPS T52") and prepped and kk.action_here(0) == "FIRE",
+	_check(prep_btn.contains("PREP STEAK STRIPS AT GRILL") and prep_btn.contains("T52 SALAD > COLD") and prepped and kk.action_here(0) == "FIRE",
 		"PREP PASS (grill button '%s', strips pulled, then COLD fires the salad)" % prep_btn.replace("\n", " "))
+	# Dec 1 (Duff): one ingredient per dish, never at the dish's own station; cake takes none; the card,
+	# the button and the hint name the same ingredient and station.
+	var pairs_ok := not Kitchen.PREP_FOR.has("CAKE")
+	for dish in Kitchen.PREP_FOR:
+		pairs_ok = pairs_ok and Kitchen.prep_station(dish) != Kitchen.DISHES[dish].st
+	var burger := {"dish": "BURGER", "state": "wait", "needs": Kitchen.prep_station("BURGER")}
+	_check(pairs_ok and game.prep_words(burger) == "PREP BLUE CHEESE AT COLD" and Kitchen.PREP_FOR["SALAD"][1] == "STEAK STRIPS",
+		"PAIRING PASS (%d dishes paired, cake skips; burger reads '%s')" % [Kitchen.PREP_FOR.size(), game.prep_words(burger)])
 	# DOUBLE BURNERS (shop): one FIRE cooks fries for two tables.
 	kk.event = ""
 	kk.batch_stations = [1]
@@ -1583,6 +1628,146 @@ func _check(ok: bool, line: String) -> void:
 func _fail(step: String) -> void:
 	print("AUTOPLAY FAIL " + step)
 	get_tree().quit(1)
+
+
+## Build 130 (Blitzo saw no cross-prep S4-S8; AGENTS.md: every feature gets an autoplay PASS line).
+## A natural service-4 deal that rolled CROSS PREP (seeds scanned, event never assigned), then real
+## taps: the live guidance names the order, PREP happens at the ingredient station through touch, and
+## FIRE follows at the dish's station. AP spent equals the walks plus one paid job each, no more.
+func _cross_prep_checks(game: Node) -> void:
+	var kk: Object = null
+	var seed_used := -1
+	game.level = 4
+	for s in range(1, 400):
+		game.rng.seed = s
+		game._new_service()
+		if game.k.event == "prep":
+			kk = game.k
+			seed_used = s
+			break
+	if kk == null:
+		_check(false, "CROSS PREP GUIDANCE PASS (no natural prep roll found in 400 seeds)")
+		return
+	game.between = false
+	game.over = false
+	game.paused = false
+	game.sel = 0
+	game.pick_tid = 0
+	game.pick_ix = -1
+	game._after_move()
+	await _frames(3)
+	for guard in 3:   # a card left from the last section (NEW STATION / TONIGHT) is closed the way a player would
+		if _find("HEARD!") == null:
+			break
+		await _click("HEARD!")
+		await _frames(3)
+	var turns := 0
+	while game.cross_prep_cue().is_empty() and turns < 12:   # real END TURN taps until a marked order lands
+		await _click_node(game.end_btn)
+		await _frames(2)
+		turns += 1
+	var order: Dictionary = game.cross_prep_order()
+	if order.is_empty():
+		_check(false, "CROSS PREP GUIDANCE PASS (seed %d: no marked order on the rail after %d turns)" % [seed_used, turns])
+		return
+	var src: int = int(order.item.needs)
+	var dest: int = Kitchen.DISHES[order.item.dish].st
+	var cue: String = game.cross_prep_cue()
+	await _frames(3)
+	await _shot("cross_prep_live")
+	var coach_hidden := true
+	for ch in game.get_children():
+		if ch.name.begins_with("Coach_") and ch.visible and not ch.is_queued_for_deletion():
+			coach_hidden = false
+	var guide_ok: bool = cue.contains("T%d" % order.t.table) and cue.contains(order.item.dish) and cue.contains("PREP %s AT %s" % [Kitchen.PREP_FOR[order.item.dish][1], Kitchen.STATIONS[src]]) \
+		and cue.contains("FIRE AT " + Kitchen.STATIONS[dest]) and coach_hidden and not cue.contains("\u2192")
+	_check(guide_ok, "CROSS PREP GUIDANCE PASS (natural S4 roll, seed %d, turn %d: '%s')" % [seed_used, kk.turn, cue])
+	# Touch: pick a cook who can reach the ingredient station, walk there, PREP, then FIRE at the dish's station.
+	var c := -1
+	for attempt in 2:
+		for i in kk.crew.size():
+			if not kk.crew[i].out and kk.crew[i].ap >= (kk.move_cost(i, src) if kk.crew[i].at != src else 0) + 2:
+				c = i
+				break
+		if c >= 0:
+			break
+		await _click_node(game.end_btn)   # nobody has the moves this turn: the real END TURN refills them
+		await _frames(3)
+	if c < 0 or game.cross_prep_order().is_empty():
+		_check(false, "CROSS PREP TOUCH PASS (no cook could reach %s)" % Kitchen.STATIONS[src])
+		game.between = true
+		return
+	var ap0: int = kk.crew[c].ap
+	var walk1: int = kk.move_cost(c, src) if kk.crew[c].at != src else 0
+	await _touch_tap(game.field.get_global_transform() * game.cook_visual_pos(c))
+	var picked: bool = game.sel == c
+	if kk.crew[c].at != src:
+		await _touch_tap(game.field.get_global_transform() * game.station_rect(src).get_center())
+	await _frames(20)   # let the walk animation settle before reading the button
+	var at_src: bool = kk.crew[c].at == src and kk.crew[c].ap == ap0 - walk1
+	var fire_first := 0
+	var first_cue: String = game.cross_prep_cue()
+	await _frames(2)
+	if kk.action_here(c, false) == "FIRE":   # this station's own dish is as urgent: it fires first, the cue says so
+		fire_first = 1 if first_cue.contains("FIRES FIRST, THEN PREP") else -100
+		await _click_node(game.act_btn)
+		await _frames(3)
+	var prep_label: String = game.act_btn.text
+	var prep_paid: bool = not kk.is_free(c, "PREP")
+	var before_bad: Dictionary = kk.to_dict()
+	await _touch_tap(game.field.get_global_transform() * game.station_rect(src).get_center())   # own station: feedback, no action
+	var own_safe: bool = kk.to_dict() == before_bad
+	await _click_node(game.act_btn)
+	await _frames(3)
+	var prepped_item: Dictionary = {}
+	var tk: Dictionary = kk.ticket(order.t.id)
+	for it in tk.get("items", []):
+		if it.dish == order.item.dish and it.get("prepped", false):
+			prepped_item = it
+	var prepped_cue: String = game.cross_prep_cue()
+	await _shot("cross_prep_prepped")
+	var spent1: int = ap0 - kk.crew[c].ap
+	var want1: int = walk1 + maxi(fire_first, 0) + (1 if prep_paid else 0)
+	var next_turn := false
+	if kk.crew[c].at != dest and kk.crew[c].ap < kk.move_cost(c, dest) + 1:
+		await _click_node(game.end_btn)   # out of moves: the real END TURN, then carry on (no AP handed out)
+		await _frames(3)
+		next_turn = true
+	await _frames(20)   # the END TURN shuffle settles before the portrait is tapped
+	var ap1: int = kk.crew[c].ap
+	var at1: int = kk.crew[c].at
+	var walk2: int = kk.move_cost(c, dest) if kk.crew[c].at != dest else 0
+	await _touch_tap(game.field.get_global_transform() * game.cook_visual_pos(c))
+	var face_only: bool = game.sel == c and kk.crew[c].at == at1 and kk.crew[c].ap == ap1   # a portrait tap selects, never walks
+	if kk.crew[c].at != dest:
+		await _touch_tap(game.field.get_global_transform() * game.station_rect(dest).get_center())
+	await _frames(20)
+	var fired := false
+	if kk.action_here(c, false) == "FIRE":
+		game.pick_tid = order.t.id
+		await _click_node(game.act_btn)
+		await _frames(3)
+		fired = kk.pans[dest].get("tid", 0) == order.t.id or (kk.pans[dest].get("more", []) as Array).has(order.t.id)
+	var spent2: int = ap1 - kk.crew[c].ap
+	_check(picked and at_src and fire_first >= 0 and prep_label.contains("PREP") and own_safe and not prepped_item.is_empty()
+		and prepped_cue.contains("READY") and prepped_cue.contains("FIRE AT " + Kitchen.STATIONS[dest]) and fired and face_only and spent1 == want1 and spent2 == walk2 + 1,
+		"CROSS PREP TOUCH PASS (%s tapped, walked to %s,%s '%s', own-station tap spent nothing, %sFIRE at %s; AP %d = %d walk + jobs, then %d = %d walk + FIRE)" % [
+			kk.crew[c].name, Kitchen.STATIONS[src], (" cue '%s' then FIRE," % first_cue) if fire_first > 0 else "", prep_label.replace("\n", " "),
+			"END TURN, " if next_turn else "", Kitchen.STATIONS[dest], spent1, walk1, spent2, walk2])
+	game.between = true
+
+
+## A finger tap (touch down/up at one point) at a field-space point already in canvas coordinates.
+func _touch_tap(p: Vector2) -> void:
+	var tr := get_viewport().get_final_transform()
+	for down in [true, false]:
+		var e := InputEventScreenTouch.new()
+		e.index = 0
+		e.pressed = down
+		e.position = tr * p
+		Input.parse_input_event(e)
+		Input.flush_buffered_events()   # deliver now: the battery saver's low-power frames can hold the queue
+		await _frames(3)
 
 
 func _frames(n: int) -> void:

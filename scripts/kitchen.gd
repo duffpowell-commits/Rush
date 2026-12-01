@@ -67,10 +67,19 @@ const PASS_IX := 4
 ## A closed station is walked past for free and takes no tickets.
 const OPENS := [1, 1, 2, 3]
 const TEMPS := ["JO", "KAI"]
-## CROSS PREP: what a dish at each station needs, and where it's prepped ([from station, name]).
-## Grill burger takes blue cheese (cold), fry wings take garlic butter (saute), saute takes blue
-## cheese (cold), a cold salad takes steak strips (grill).
-const PREP_FROM := {0: [3, "BLUE CHEESE"], 1: [2, "GARLIC BUTTER"], 2: [3, "BLUE CHEESE"], 3: [0, "STEAK STRIPS"]}
+## CROSS PREP: the ingredient each dish takes, and the station it's prepped at ([station, name]).
+## Dec 1 (Duff): one pairing per dish, a real kitchen pairing, never the dish's own station. It was one
+## per station, so the cake took steak strips. CAKE takes nothing: a cake on a prep turn just skips it.
+## Every dish preps at the station it did before; names kept short so a ticket card reads at 10 px+.
+const PREP_FOR := {
+	"BURGER": [3, "BLUE CHEESE"],        # crumbled at COLD
+	"STEAK": [3, "GARLIC BUTTER"],       # compound butter, a COLD station job
+	"FRIES": [2, "CHEESE SAUCE"],        # made at SAUTE
+	"WINGS": [2, "HOT SAUCE"],           # reduced at SAUTE
+	"PASTA": [3, "PARMESAN"],            # grated with the herbs at COLD
+	"SCAMPI": [3, "LEMON"],              # cut at COLD
+	"SALAD": [0, "STEAK STRIPS"],        # seared at GRILL
+}
 
 ## Dish: station it cooks at, minutes on the heat.
 const DISHES := {
@@ -135,7 +144,7 @@ var rng := RandomNumberGenerator.new()
 
 
 ## A fresh service. Later services bring more tickets, faster, with a big table in the push.
-func start(n: int, seed_value: int = 0) -> void:
+func start(n: int, seed_value: int = 0, forced_event: String = "") -> void:
 	service = n
 	guided_opening = n == 1
 	turn = 0
@@ -191,6 +200,11 @@ func start(n: int, seed_value: int = 0) -> void:
 	if with_events and (n == 2 or n >= 4):
 		var pool: Array = MILD_EVENTS if n == 2 else EVENT_IDS
 		event = pool[rng.randi_range(0, pool.size() - 1)]
+		# Why: DebugMenu can pin a twist from service 4 so testers can reach CROSS PREP on purpose.
+		# The roll still happens first, so an empty forced_event leaves the natural deal identical.
+		# Service 1 stays plain and service 3 keeps its fox night; a late-only twist is not forced onto S2.
+		if n >= 4 and forced_event in EVENT_IDS:
+			event = forced_event
 		_set_up_event()
 	_arrivals()
 
@@ -228,8 +242,10 @@ func _set_up_event() -> void:
 				var marked := false
 				for it in inc.ticket.items:
 					n += 1
-					if n % maxi(prep_every, 1) == 1 or prep_every <= 1:
-						it["needs"] = int(PREP_FROM[DISHES[it.dish].st][0])
+					# Duff, Dec 1 (picked "cake skips"): a cake on a prep turn just takes nothing. Passing the
+					# turn on kept the count but made late services ~3 points harder (docs/benchmarks).
+					if (n % maxi(prep_every, 1) == 1 or prep_every <= 1) and PREP_FOR.has(it.dish):
+						it["needs"] = prep_station(it.dish)
 						marked = true
 				if marked:
 					inc.ticket.time += 1
@@ -491,7 +507,12 @@ func prep_pick(s: int, tid: int = 0) -> Dictionary:
 
 ## What a dish needs prepped ("BLUE CHEESE"), "" when nothing.
 static func prep_name(item: Dictionary) -> String:
-	return str(PREP_FROM[DISHES[item.dish].st][1]) if item.has("needs") else ""
+	return str(PREP_FOR[item.dish][1]) if item.has("needs") and PREP_FOR.has(item.dish) else ""
+
+
+## Where a dish's ingredient is prepped (station index), -1 for a dish that takes none.
+static func prep_station(dish: String) -> int:
+	return int(PREP_FOR[dish][0]) if PREP_FOR.has(dish) else -1
 
 
 ## PREP: pull the ingredient here for a dish at another station (1 move, no pan). Then it can fire.
@@ -970,9 +991,12 @@ func _ticket_from(t: Dictionary) -> Dictionary:
 	var items: Array = []
 	for it in t.items:
 		var item := {"dish": str(it.dish), "state": str(it.state)}
-		if it.has("needs"):
-			item["needs"] = int(it.needs)
-		if it.get("prepped", false):
+		if it.has("needs") and PREP_FOR.has(item.dish):
+			# Dec 1: a service saved under the per-station pairings keeps its prep, at the dish's own
+			# station now (steak: garlic butter at COLD, the same station). A cake saved needing
+			# steak strips needs nothing (its ticket keeps the minute's grace it was given).
+			item["needs"] = prep_station(item.dish)
+		if it.get("prepped", false) and PREP_FOR.has(item.dish):   # a cake prepped under the old rules: plain cake now
 			item["prepped"] = true
 		items.append(item)
 	var out := {"id": int(t.id), "table": int(t.table), "items": items, "time": int(t.time), "big": bool(t.big)}

@@ -646,7 +646,7 @@ func test_rush_save_no_double_count() -> void:
 func test_save_migrates_v1() -> void:
 	var sv = load("res://scripts/save_game.gd").new()
 	var d: Dictionary = sv._migrate({"_version": 1, "level": 3, "score": 9, "lives": 2})
-	check(int(d.level) == 3 and int(d.score) == 9 and not d.has("lives") and int(d._version) == 9, "v1 -> v9")
+	check(int(d.level) == 3 and int(d.score) == 9 and not d.has("lives") and int(d._version) == 10, "v1 -> v10")
 	sv.free()
 
 
@@ -728,7 +728,7 @@ func test_save_migrates_v2() -> void:
 	kd.erase("window")
 	kd.crew[0].hand = {"tid": 1, "dish": "BURGER"}
 	var d: Dictionary = sv._migrate({"_version": 2, "level": 1, "score": 0, "kitchen": kd})
-	check(int(d._version) == 9 and d.kitchen.window.size() == 1 and d.kitchen.crew[0].hand.is_empty(), "hand -> window")
+	check(int(d._version) == 10 and d.kitchen.window.size() == 1 and d.kitchen.crew[0].hand.is_empty(), "hand -> window")
 	var b := Kitchen.new()
 	check(b.from_dict(d.kitchen) and b.window.size() == 1, "and it loads")
 	sv.free()
@@ -792,7 +792,7 @@ func test_upgrades_carry() -> void:
 		check(String(Upgrades.ALL[id].says).length() <= 26, id + " fits the button")
 	var sv = load("res://scripts/save_game.gd").new()
 	var d: Dictionary = sv._migrate({"_version": 3, "level": 2, "score": 8})
-	check(int(d._version) == 9 and int(d.cash) == 0 and (d.perks as Array).is_empty(), "v3 -> v9")
+	check(int(d._version) == 10 and int(d.cash) == 0 and (d.perks as Array).is_empty(), "v3 -> v10")
 	sv.free()
 
 
@@ -1050,7 +1050,7 @@ func test_shop_pushes_back() -> void:
 		and Upgrades.load_tickets(["meal", "lamps", "iron", "tray"]) == 0, "no purchase penalty")
 	var sv = load("res://scripts/save_game.gd").new()
 	var old: Dictionary = sv._migrate({"_version": 5, "cash": 73, "perks": ["tray"], "temp_buys": 2})
-	check(int(old._version) == 9 and old.perks == ["tray", "temp"] and old.cash == 73, "past hires unlock crew without charge")
+	check(int(old._version) == 10 and old.perks == ["tray", "temp"] and old.cash == 73, "past hires unlock crew without charge")
 	var active: Dictionary = sv._migrate({"_version": 5, "perks": ["temp"], "temp_buys": 1})
 	check(active.perks == ["temp"], "active hire migrates without duplication")
 	var legacy := Kitchen.new()
@@ -1403,7 +1403,11 @@ func test_guided_forecasts() -> void:
 	check(g.guide_step() == 0 and g.guide_target() == "ACT", "opening highlights FIRE")
 	check(g.dish_turns(k.tickets[0], k.tickets[0].items[0]) == 2, "burger forecast two turns")
 	k.fire(0)
-	check(g.guide_step() == 1 and g.guide_target() == "END", "after fire, highlight END TURN")
+	check(g.guide_step() == 1 and g.guide_target() == "COOK" and g.guide_cue().contains("FIRE"), "after fire, guide available fry cook")
+	var mo_ap: int = k.crew[1].ap
+	k.crew[1].ap = 0
+	check(g.guide_target() == "END" and not g.guide_cue().contains("PLATE"), "only when no ready work, highlight END TURN without promising PLATE")
+	k.crew[1].ap = mo_ap
 	k.end_turn()
 	check(g.dish_turns(k.tickets[0], k.tickets[0].items[0]) == 1, "forecast counts remaining cook time")
 	k.end_turn()
@@ -1433,7 +1437,7 @@ func test_v9_active_run_migration() -> void:
 	old.erase("walk_limit")
 	var save := {"_version": 8, "level": 1, "cash": 73, "perks": ["comps", "temp"], "kitchen": old.duplicate(true)}
 	var migrated: Dictionary = sv._migrate(save)
-	check(migrated._version == 9 and not migrated.kitchen.get("guided_opening", true) and migrated.kitchen.get("walk_limit", 0) == 4, "v8 active run gets explicit v9 fields")
+	check(migrated._version == 10 and not migrated.kitchen.get("guided_opening", true) and migrated.kitchen.get("walk_limit", 0) == 4, "v8 active run gets explicit v9 fields")
 	check(migrated.kitchen.tickets == old.tickets and migrated.kitchen.crew == old.crew and migrated.kitchen.rng == old.rng and migrated.kitchen.pans == old.pans and migrated.kitchen.incoming == old.incoming and migrated.kitchen.turn == old.turn and migrated.cash == 73, "migration preserves play state")
 	var already := k.to_dict()
 	already.guided_opening = true
@@ -1497,7 +1501,7 @@ func test_occupied_queue_and_expired_forecasts() -> void:
 	k.start(1)
 	g.k = k
 	k.fire(0)
-	check(g.occupied_status(0) == "OCCUPIED", "occupied pan without queue")
+	check(g.occupied_status(0) == "PAN BUSY", "occupied pan without queue")
 	k.tickets.append({"id": 992, "table": 12, "time": 1, "items": [{"dish": k.pans[0].dish, "state": "wait"}]})
 	check(g.occupied_status(0) == "1 QUEUED (1 SAME)", "same dish queued behind occupied pan")
 	k.walked = k.walk_limit - 1
@@ -1510,3 +1514,273 @@ func test_occupied_queue_and_expired_forecasts() -> void:
 		check(g.stress_after(c) == k.crew[c].stress, "expired forecast equals actual stress")
 	check(g.cooks_quitting().is_empty() and g.cooks_breaking().is_empty(), "expired forecast has no quit/break warnings")
 	g.free()
+
+
+## Build 130 (Blitzo: the level-up line showed a missing glyph). Every character inside a quoted string
+## in the game's scripts must be in the bundled font: Web and some phones have no system fallback.
+func test_ui_strings_use_bundled_glyphs() -> void:
+	var font: Font = ThemeDB.fallback_font
+	var missing: Array[String] = []
+	var re := RegEx.create_from_string("\"([^\"\\\\]|\\\\.)*\"")
+	var dir := DirAccess.open("res://scripts")
+	for file in dir.get_files():
+		if not file.ends_with(".gd"):
+			continue
+		var lines := FileAccess.get_file_as_string("res://scripts/" + file).split("\n")
+		for ln in lines.size():
+			var code: String = lines[ln].strip_edges()
+			if code.begins_with("#"):
+				continue
+			for m in re.search_all(code):
+				var text := m.get_string()
+				for i in text.length():
+					var u := text.unicode_at(i)
+					if u > 127 and not font.has_char(u):
+						missing.append("%s:%d U+%04X" % [file, ln + 1, u])
+	check(missing.is_empty(), "glyphs missing from the bundled font: " + ", ".join(missing))
+
+
+## Build 130: an action that can't happen never costs AP or changes anything. Random live states,
+## every cook, every action and every station: a false return leaves the kitchen byte-identical.
+func test_invalid_actions_never_spend() -> void:
+	var refused := 0
+	for seed_value in range(1, 41):
+		var k := Kitchen.new()
+		k.hires = 1
+		k.start(4 + seed_value % 4, seed_value)
+		var r := RandomNumberGenerator.new()
+		r.seed = seed_value
+		for step in 60:
+			if k.done:
+				break
+			var c := r.randi_range(0, k.crew.size() - 1)
+			var kinds := ["fire", "plate", "run", "prep", "rush", "move", "act"]
+			var kind: String = kinds[r.randi_range(0, kinds.size() - 1)]
+			var before: Dictionary = k.to_dict()
+			var ok := false
+			match kind:
+				"fire": ok = k.fire(c)
+				"plate": ok = k.plate(c)
+				"run": ok = k.run(c)
+				"prep": ok = k.prep(c)
+				"rush": ok = k.rush(c)
+				"move": ok = k.move(c, r.randi_range(-1, Kitchen.STATIONS.size()))
+				"act": ok = k.act_here(c, 0, r.randf() < 0.5)
+			if not ok:
+				refused += 1
+				check(k.to_dict() == before, "refused %s by %s changed the kitchen (seed %d step %d)" % [kind, k.crew[c].name, seed_value, step])
+			if r.randf() < 0.25:
+				k.end_turn()
+	check(refused > 500, "enough refused actions exercised (%d)" % refused)
+
+
+## Build 130 screen: a premature PLATE / own-station tap, a closed station and a too-far walk change
+## nothing and spend no AP, but each says something.
+func test_own_station_tap_feedback_spends_nothing() -> void:
+	var g = load("res://scenes/game.tscn").instantiate()
+	root.add_child(g)
+	await process_frame
+	g.k.start(4, 11)
+	g.k.fire(0)
+	g.sel = 0
+	g._after_move()
+	var before: Dictionary = g.k.to_dict()
+	var ap: int = g.k.crew[0].ap
+	g.tap(g.station_rect(0).get_center())
+	check(g.k.to_dict() == before and g.k.crew[0].ap == ap, "tap on own cooking station spends nothing")
+	check(g.note.text.contains("NOT UP YET"), "own cooking station says it isn't up yet: " + g.note.text)
+	check(g.act_btn.text.contains("PLATE WHEN UP") and g.act_btn.disabled, "action button says when PLATE opens: " + g.act_btn.text)
+	g.k.crew[0].ap = 0
+	g.k.crew[0].at = Kitchen.PASS_IX
+	g.k.window.append({"tid": g.k.tickets[0].id, "dish": g.k.tickets[0].items[0].dish})
+	g._after_move()
+	check(g.act_btn.text.contains("NO AP TO RUN") and (g.act_btn.text.contains("CAN RUN") or g.act_btn.text.contains("NEXT TURN")), "spent cook at a full pass says who runs it: " + g.act_btn.text)
+	g.queue_free()
+	await process_frame
+
+
+
+## Build 135 candidate: the Mon-Sat week. A v9 night carries on in the right mode: past Saturday it
+## was already endless; on or before Saturday it's this week, with earlier grades unknown.
+func test_v10_week_migration() -> void:
+	var sv: Node = root.get_node("Save")
+	var mid: Dictionary = sv._migrate({"_version": 9, "level": 4, "cash": 50, "perks": ["temp"]})
+	check(int(mid._version) == 10 and mid.mode == "week" and (mid.week as Array).is_empty() and int(mid.level) == 4 and mid.perks == ["temp"], "v9 Thursday save -> week")
+	var late: Dictionary = sv._migrate({"_version": 9, "level": 9, "cash": 300})
+	check(late.mode == "endless" and int(late.level) == 9 and int(late.cash) == 300, "v9 service 9 save -> endless, nothing else touched")
+	var sat: Dictionary = sv._migrate({"_version": 9, "level": 6})
+	check(sat.mode == "week", "v9 Saturday save still plays the finale")
+
+
+## The week's frame never changes the deal: service n in week mode and in endless deals the same
+## tickets and twist (no new formulas, no stacked twists without Duff).
+func test_week_frame_keeps_deal() -> void:
+	var g = load("res://scenes/game.tscn").instantiate()
+	root.add_child(g)
+	await process_frame
+	for n in [1, 4, 6]:
+		g.level = n
+		g.mode = "week"
+		g.rng.seed = 77 + n
+		g._new_service()
+		var a: Dictionary = g.k.to_dict()
+		g.mode = "endless"
+		g.rng.seed = 77 + n
+		g._new_service()
+		check(g.k.to_dict() == a, "service %d deals the same in week and endless" % n)
+	g.mode = "week"
+	g.level = 3
+	check(g.service_title(3) == "WED 3/6" and g.service_title(6) == "SAT FINALE" and g.is_finale(6) and not g.is_finale(5), "week titles")
+	g.mode = "endless"
+	g.level = 7
+	check(g.service_title(7) == "ENDLESS 7" and not g.in_week(), "endless title")
+	g.queue_free()
+	await process_frame
+
+
+## Saturday served: the week is won once, the save turns endless, the next service is 7, and the
+## grade sheet still offers the shop and NEXT SERVICE under the victory card.
+func test_saturday_win_goes_endless() -> void:
+	var st: Node = root.get_node("Settings")
+	var won_before: int = int(st.get_value("weeks_won"))
+	var g = load("res://scenes/game.tscn").instantiate()
+	root.add_child(g)
+	await process_frame
+	g.level = 6
+	g.mode = "week"
+	g.week_grades = ["A", "B", "A+", "C", "B"]
+	g._new_service()
+	g.k.served = g.k.total
+	g.k.done = true
+	g._service_done()
+	await process_frame
+	check(g.mode == "endless" and g.level == 7 and g.week_grades.size() == 6, "Saturday win: endless from service 7, six grades")
+	check(int(st.get_value("weeks_won")) == won_before + 1, "weeks served counted once")
+	check(g.find_child("Victory", true, false) != null and g.find_child("KeepCooking", true, false) != null and g.find_child("NextService", true, false) != null, "victory card over the grade sheet")
+	var saved: Dictionary = root.get_node("Save").read()
+	check(saved.get("mode", "") == "endless" and int(saved.get("level", 0)) == 7 and (saved.get("week", []) as Array).size() == 6 and (saved.get("week_walks", []) as Array).size() == 6, "saved as endless service 7 with the week's grades and walks")
+	check(g.find_child("WeekGrade", true, false) != null and g.find_child("Stars", true, false) != null, "victory shows the week grade and stars")
+	st.set_value("weeks_won", won_before)
+	root.get_node("Save").clear()
+	g.queue_free()
+	await process_frame
+
+
+
+## Duff, Dec 1 ("do d and c"): a won week's grade is its six days averaged; stars are 1 for the week,
+## +1 no table walked all week (every day known), +1 week grade A or better. Display only.
+func test_week_grade_and_stars() -> void:
+	var G = load("res://scripts/game.gd")
+	check(G.week_grade(["A+", "A+", "A+", "A+", "A+", "A+"]) == "A+" and G.week_grade(["A", "A", "A", "B", "A", "A+"]) == "A", "A weeks")
+	check(G.week_grade(["C", "C", "B", "C", "D", "C"]) == "C" and G.week_grade(["F", "F", "D", "F", "F", "F"]) == "F", "low weeks")
+	check(G.week_grade(["OK", "OK", "A", "B", "A", "A"]) == "A" and G.week_grade(["OK", "OK"]) == "", "unknown legacy days don't count")
+	check(G.week_stars(["A", "A", "A", "A", "A", "A"], [0, 0, 0, 0, 0, 0]) == 3, "clean A week: three stars")
+	check(G.week_stars(["A", "A", "A", "A", "A", "A"], [0, 0, 1, 0, 0, 0]) == 2, "one walk loses the walk star")
+	check(G.week_stars(["C", "B", "C", "C", "B", "C"], [0, 0, 0, 0, 0, 0]) == 2, "no walks, C week: two stars")
+	check(G.week_stars(["C", "D", "C", "C", "B", "C"], [1, 0, 0, 2, 0, 0]) == 1, "walks and a C week: one star")
+	check(G.week_stars(["A", "A", "A", "A", "A", "A"], [-1, -1, 0, 0, 0, 0]) == 2, "legacy unknown walks can't claim the walk star")
+## Dev menu force-twist: from service 4, a pinned EVENT_IDS key replaces the roll.
+## Empty / default leaves the natural deal identical. S1 and S3 stay plain; S2 stays mild.
+func test_forced_twist_pins_service_4() -> void:
+	var forced := Kitchen.new()
+	forced.start(4, 1, "prep")
+	check(forced.event == "prep", "service 4 force prep is CROSS PREP")
+	var marked := 0
+	for inc in forced.incoming:
+		for it in inc.ticket.items:
+			marked += int(it.has("needs"))
+	for ticket in forced.tickets:
+		for it in ticket.items:
+			marked += int(it.has("needs"))
+	check(marked > 0, "forced CROSS PREP marks dishes to PREP (%d)" % marked)
+	var a := Kitchen.new()
+	a.start(4, 17)
+	var b := Kitchen.new()
+	b.start(4, 17, "")
+	check(a.event == b.event and a.to_dict() == b.to_dict(), "empty force keeps the natural roll and deal")
+	var s1 := Kitchen.new()
+	s1.start(1, 5, "prep")
+	check(s1.event == "", "force does not add a twist to service 1")
+	var s3 := Kitchen.new()
+	s3.start(3, 5, "heat")
+	check(s3.event == "", "force does not add a twist to service 3")
+	var s2 := Kitchen.new()
+	s2.start(2, 5, "prep")
+	check(s2.event in Kitchen.MILD_EVENTS, "service 2 stays mild when a late twist is forced")
+	for ev in Kitchen.EVENT_IDS:
+		var k := Kitchen.new()
+		k.start(4, 3, ev)
+		check(k.event == ev, "service 4 can force %s" % ev)
+
+
+## Dec 1 (Duff): one believable ingredient per dish, prepped at another station; cake takes none.
+func test_prep_pairings_per_dish() -> void:
+	var want := {"BURGER": [3, "BLUE CHEESE"], "STEAK": [3, "GARLIC BUTTER"], "PASTA": [3, "PARMESAN"], "SALAD": [0, "STEAK STRIPS"]}
+	for dish in want:
+		check(Kitchen.PREP_FOR.get(dish, []) == want[dish], "%s takes %s at %s" % [dish, want[dish][1], Kitchen.STATIONS[want[dish][0]]])
+	for dish in Kitchen.DISHES:
+		var p: int = Kitchen.prep_station(dish)
+		check(p == -1 or (p != Kitchen.DISHES[dish].st and p < Kitchen.PASS_IX), "%s is prepped at another station" % dish)
+	check(Kitchen.prep_station("CAKE") == -1 and not Kitchen.PREP_FOR.has("CAKE"), "cake needs nothing")
+	check(Kitchen.PREP_FOR.keys().filter(func(d): return "STEAK" in Kitchen.PREP_FOR[d][1]) == ["SALAD"], "only the salad takes steak")
+
+
+## Same rule: every prep_every-th dish, except a cake, which skips its turn (Duff, Dec 1: "cake skips").
+## Forced CROSS PREP, services 4-6, 120 seeds: exactly the non-cake prep slots are marked, never a cake.
+func test_prep_frequency_kept() -> void:
+	var marked := 0
+	var slots := 0
+	var cakes := 0
+	for n in [4, 5, 6]:
+		for s in range(1, 121):
+			var k := Kitchen.new()
+			k.start(n, s, "prep")
+			var i := 0
+			for tk in k.tickets + k.incoming.map(func(inc): return inc.ticket):   # arrival order: the rail first
+				for it in tk.items:
+					i += 1
+					var slot: bool = i % k.prep_every == 1
+					slots += int(slot and it.dish != "CAKE")
+					marked += int(it.has("needs"))
+					cakes += int(it.dish == "CAKE" and it.has("needs"))
+					check(it.has("needs") == (slot and it.dish != "CAKE"), "marked exactly on a non-cake prep turn")
+					if it.has("needs"):
+						check(int(it.needs) == Kitchen.prep_station(it.dish), "marked at its own pairing")
+	check(cakes == 0 and marked == slots and marked > 1000, "%d marked = %d non-cake prep turns, no cake" % [marked, slots])
+
+
+## A service saved under the per-station pairings loads with each dish's own pairing; cake's is dropped.
+func test_legacy_prep_save_normalises() -> void:
+	var k := Kitchen.new()
+	k.start(4, 9)
+	var d: Dictionary = k.to_dict()
+	d.tickets = [{"id": 801, "table": 3, "time": 7, "t0": 10, "big": false, "items": [
+		{"dish": "CAKE", "state": "wait", "needs": 0}, {"dish": "STEAK", "state": "wait", "needs": 2}]},
+		{"id": 802, "table": 4, "time": 6, "t0": 6, "big": false, "items": [{"dish": "SALAD", "state": "wait", "prepped": true}]}]
+	var back := Kitchen.new()
+	check(back.from_dict(d), "legacy service loads")
+	var t: Dictionary = back.ticket(801)
+	check(not t.items[0].has("needs") and int(t.items[1].needs) == 3 and int(t.time) == 7 and int(t.t0) == 10, "cake freed, steak's prep stays at COLD (garlic butter), clocks kept")
+	check(back.ticket(802).items[0].get("prepped", false), "a prepped dish stays prepped")
+	check(Kitchen.prep_name(t.items[1]) == "GARLIC BUTTER", "steak's ingredient named")
+
+
+
+## Fresh-eyes PR #60: a cake already prepped under the old rules loads as a plain cake, and its card,
+## the hint and All Orders draw without an error.
+func test_legacy_prepped_cake_is_plain() -> void:
+	var k := Kitchen.new()
+	k.start(4, 9)
+	var d: Dictionary = k.to_dict()
+	d.tickets = [{"id": 811, "table": 3, "time": 7, "t0": 8, "big": false, "items": [{"dish": "CAKE", "state": "wait", "prepped": true}]}]
+	var back := Kitchen.new()
+	check(back.from_dict(d) and not back.ticket(811).items[0].has("prepped") and not back.ticket(811).items[0].has("needs"), "legacy prepped cake loads plain")
+	var g = load("res://scenes/game.tscn").instantiate()
+	root.add_child(g)
+	await process_frame
+	g.k.tickets = [{"id": 812, "table": 4, "time": 7, "t0": 8, "big": false, "items": [{"dish": "CAKE", "state": "wait", "prepped": true}]}]
+	var lines: Array = g.ticket_accessibility_layout(g.ticket_rect(0), g.k.tickets[0])
+	var rows: Array = lines.filter(func(l): return l.kind in ["dish", "state"]).map(func(l): return l.text)
+	check(rows.size() == 2 and rows[0] == "CAKE 2T" and rows[1] == "COLD" and g.cross_prep_cue() == "", "a stray prepped cake draws as a plain cake, no hint: " + str(rows))
+	g.queue_free()
+	await process_frame

@@ -29,6 +29,8 @@ jobs:
       contents: write            # main only: the 15 s gameplay clip goes to the dev release
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - name: Install Godot
         run: |
           curl -sSL -o godot.zip https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/Godot_v${GODOT_VERSION}_linux.x86_64.zip
@@ -78,6 +80,97 @@ jobs:
             grep -q '^LAUNCH SAVE PASS$' "launch-$size.log"
             ! grep -qE '^FAIL|SCRIPT ERROR' "launch-$size.log"
           done
+      - name: Build 128 guidance and ambiguous input regression
+        run: |
+          set -euo pipefail
+          export XDG_DATA_HOME=$(mktemp -d)
+          timeout 120 xvfb-run -a -s "-screen 0 1080x1920x24" godot --path . --rendering-driver opengl3 --resolution 390x780 --script tests/build128_followup.gd -- --shots="$PWD/renders/build128-followup" 2>&1 | tee followup.log
+          grep -q '^BUILD128 FOLLOWUP PASS$' followup.log
+          ! grep -qE '^FAIL|SCRIPT ERROR' followup.log
+      - name: Build 130 follow-up fixes (portrait and landscape)
+        run: |
+          set -euo pipefail
+          for size in 360x640 390x780 960x540; do
+            export XDG_DATA_HOME=$(mktemp -d)
+            timeout 120 xvfb-run -a -s "-screen 0 1080x1920x24" godot --path . --rendering-driver opengl3 --resolution "$size" --script tests/build130_followup.gd -- --shots="$PWD/renders/build130-followup/$size" 2>&1 | tee "followup130-$size.log"
+            grep -q '^BUILD130 FOLLOWUP PASS$' "followup130-$size.log"
+            ! grep -qE '^FAIL|SCRIPT ERROR' "followup130-$size.log"
+          done
+      - name: Mon-Sat week, finale, victory, endless and legacy saves (three sizes + huge)
+        run: |
+          set -euo pipefail
+          for size in 360x640 390x780 960x540; do
+            export XDG_DATA_HOME=$(mktemp -d)
+            timeout 180 xvfb-run -a -s "-screen 0 1080x1920x24" godot --path . --rendering-driver opengl3 --resolution "$size" --script tests/week_render.gd -- --shots="$PWD/renders/week/$size" 2>&1 | tee "week-$size.log"
+            grep -q '^WEEK RENDER PASS$' "week-$size.log"
+            ! grep -qE '^FAIL|SCRIPT ERROR' "week-$size.log"
+            export XDG_DATA_HOME=$(mktemp -d)
+            timeout 180 xvfb-run -a -s "-screen 0 1080x1920x24" godot --path . --rendering-driver opengl3 --resolution "$size" --script tests/build135_polish.gd -- --shots="$PWD/renders/build135-polish/$size" 2>&1 | tee "polish-$size.log"
+            grep -q '^BUILD135 POLISH PASS$' "polish-$size.log"
+            ! grep -qE '^FAIL|SCRIPT ERROR' "polish-$size.log"
+          done
+          export XDG_DATA_HOME=$(mktemp -d)
+          for text in large huge; do
+            export XDG_DATA_HOME=$(mktemp -d)
+            timeout 180 xvfb-run -a -s "-screen 0 1080x1920x24" godot --path . --rendering-driver opengl3 --resolution 360x640 --script tests/week_render.gd -- --$text --shots="$PWD/renders/week/$text" 2>&1 | tee "week-$text.log"
+            grep -q '^WEEK RENDER PASS$' "week-$text.log"
+          done
+      - name: Dish-specific CROSS PREP pairings, forced service 4 (three sizes)
+        run: |
+          set -euo pipefail
+          for size in 360x640 390x780 960x540; do
+            export XDG_DATA_HOME=$(mktemp -d)
+            timeout 300 xvfb-run -a -s "-screen 0 1080x1920x24" godot --path . --rendering-driver opengl3 --resolution "$size" --script tests/cross_prep_pairings.gd -- --shots="$PWD/renders/cross-prep-pairings/$size" 2>&1 | tee "pairings-$size.log"
+            grep -q '^CROSS PREP PAIRINGS PASS$' "pairings-$size.log"
+            ! grep -qE '^FAIL|SCRIPT ERROR' "pairings-$size.log"
+          done
+      - name: Natural twist schedule unchanged since build 128
+        run: |
+          set -euo pipefail
+          XDG_DATA_HOME=$(mktemp -d) godot --headless --path . --script tools/event_schedule.gd -- --seeds=5000 2>&1 | tee schedule.log
+          grep -q '^EVENTS DIGEST c65237edb0f1e5e8a55322f02513ccf52533fcf7d446297af681322d5c039eec$' schedule.log   # the twist roll, unchanged since build 128
+          grep -q '^SCHEDULE DIGEST 8540a97a5e8ad386b678a941a19e2382e6e3f0260711240d0280bdc7adc7face$' schedule.log   # deals with per-dish prep (Dec 1)
+      - name: Natural eight-service campaigns, matched seeds
+        run: |
+          set -euo pipefail
+          export XDG_DATA_HOME=$(mktemp -d)
+          timeout 600 xvfb-run -a -s "-screen 0 1080x1920x24" godot --path . --rendering-driver opengl3 --resolution 390x780 --script tests/natural_campaign.gd -- --seeds=$(seq -s, 1 40) 2>&1 | tee campaign.log
+          grep '^CAMPAIGN' campaign.log | diff -u docs/benchmarks/combined-campaign.txt -   # week + per-dish prep together
+          grep -q '^CAMPAIGN VICTORY [0-9]*,true,' campaign.log
+      - name: Four services with input handlers and real shop upgrades
+        run: |
+          set -euo pipefail
+          export XDG_DATA_HOME=$(mktemp -d)
+          timeout 120 xvfb-run -a -s "-screen 0 1080x1920x24" godot --path . --rendering-driver opengl3 --resolution 390x780 --script tests/four_service_inputs.gd -- --shots="$PWD/renders/four-services" 2>&1 | tee four-services.log
+          grep -q '^FOUR INPUT SERVICES PASS$' four-services.log
+          ! grep -qE '^FAIL|SCRIPT ERROR' four-services.log
+      - name: First cross-prep, actual PREP action and resume
+        run: |
+          set -euo pipefail
+          for size in 360x640 390x780 960x540; do
+            export XDG_DATA_HOME=$(mktemp -d)
+            timeout 120 xvfb-run -a -s "-screen 0 1080x1920x24" godot --path . --rendering-driver opengl3 --resolution "$size" --script tests/cross_prep_context.gd -- --shots="$PWD/renders/cross-prep/$size" 2>&1 | tee "cross-prep-$size.log"
+            grep -q '^CROSS PREP CONTEXT PASS$' "cross-prep-$size.log"
+            ! grep -qE '^FAIL|SCRIPT ERROR' "cross-prep-$size.log"
+          done
+          export XDG_DATA_HOME=$(mktemp -d)
+          timeout 120 xvfb-run -a -s "-screen 0 1080x1920x24" godot --path . --rendering-driver opengl3 --resolution 390x780 --script tests/cross_prep_context.gd -- --huge --shots="$PWD/renders/cross-prep/huge" 2>&1 | tee cross-prep-huge.log
+          grep -q '^CROSS PREP CONTEXT PASS$' cross-prep-huge.log
+          ! grep -qE '^FAIL|SCRIPT ERROR' cross-prep-huge.log
+      - name: Six services with paid upgrades and late deliberate loss
+        run: |
+          set -euo pipefail
+          export XDG_DATA_HOME=$(mktemp -d)
+          timeout 120 xvfb-run -a -s "-screen 0 1080x1920x24" godot --path . --rendering-driver opengl3 --resolution 390x780 --script tests/four_service_inputs.gd -- --services=6 --seed=202 --shots="$PWD/renders/six-services" 2>&1 | tee six-services.log
+          grep -q '^6 INPUT SERVICES PASS$' six-services.log
+          grep -q '^LATE DELIBERATE LOSS PASS' six-services.log
+          ! grep -qE '^FAIL|SCRIPT ERROR' six-services.log
+      - name: Matched late-service action economy
+        run: |
+          set -euo pipefail
+          XDG_DATA_HOME=$(mktemp -d) godot --headless --path . --script tools/cross_prep_benchmark.gd 2>&1 | tee late-economy.log
+          grep -q '^CROSS PREP BENCHMARK PASS$' late-economy.log
+          grep -E '^(service,|[456],)' late-economy.log | diff -u docs/benchmarks/cross-prep-pairings-late.csv -
       - name: Three services and deliberate loss
         run: |
           set -euo pipefail
@@ -111,6 +204,8 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -148,7 +243,8 @@ jobs:
           SLUG=$(echo "$REPO_NAME" | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9')
           case "$SLUG" in [0-9]*) SLUG="g$SLUG";; esac
           TITLE=$(sed -n 's/^config\/name="\(.*\)"/\1/p' project.godot)
-          echo "${GITHUB_SHA::7} $(date -u +%Y-%m-%d) #${{ github.run_number }}" > build.txt
+          echo "$(git rev-parse --short=7 HEAD) $(date -u +%Y-%m-%d) #${{ github.run_number }}" > build.txt
+          git rev-parse HEAD > candidate-sha.txt
           echo "${{ github.run_number }}" > build_code.txt
           echo "$GITHUB_REPOSITORY" > repo.txt
           sed -i "s/^version\/code=.*/version\/code=${{ github.run_number }}/; s/^version\/name=.*/version\/name=\"0.1.${{ github.run_number }}\"/" export_presets.cfg
@@ -171,6 +267,9 @@ jobs:
       - name: Check the APK can update itself
         run: |
           AAPT=$(ls -d $ANDROID_HOME/build-tools/*/ | sort -V | tail -1)aapt
+          APKSIGNER=$(ls -d $ANDROID_HOME/build-tools/*/ | sort -V | tail -1)apksigner
+          "$APKSIGNER" verify --print-certs build/android/$APK
+          sha256sum build/android/$APK | tee apk-sha256.txt
           $AAPT dump badging build/android/$APK | grep -E "^package:"
           $AAPT dump permissions build/android/$APK | tee perms.txt
           grep -q "REQUEST_INSTALL_PACKAGES" perms.txt
@@ -181,6 +280,42 @@ jobs:
         with:
           name: apk
           path: build/android/${{ env.APK }}
+      - name: Export release APK for itch (no DEV MENU; same keystone)
+        # Dec 1 (Duff: "Yes"): the dev APK above stays a debug export (DEV MENU, TUNE, in-app updates
+        # from the "dev" release). Players on itch get a release export: no DEV MENU, no FORCE TWIST,
+        # no in-app updater (itch updates it). Same keystone, so either installs over the other.
+        env:
+          GODOT_ANDROID_KEYSTORE_RELEASE_PATH: ${{ github.workspace }}/debug.keystore
+          GODOT_ANDROID_KEYSTORE_RELEASE_USER: androiddebugkey
+          GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD: android
+        run: |
+          set -euo pipefail
+          REL="${APK%.apk}-release.apk"
+          godot --headless --path . --export-release "Android" build/android/$REL 2>&1 | tee export-release.log
+          test -f build/android/$REL
+          echo "APK_RELEASE=$REL" >> $GITHUB_ENV
+          BT=$(ls -d $ANDROID_HOME/build-tools/*/ | sort -V | tail -1)
+          "${BT}apksigner" verify --print-certs build/android/$REL | tee release-certs.txt
+          "${BT}apksigner" verify --print-certs build/android/$APK > debug-certs.txt
+          diff <(grep "certificate SHA-256" debug-certs.txt) <(grep "certificate SHA-256" release-certs.txt)   # same key: installs over the dev APK and back
+          # Badging to files first: no SIGPIPE under pipefail, and explicit if/exit (a "! cmd" line never fails under set -e).
+          "${BT}aapt" dump badging build/android/$APK > badging-dev.txt
+          "${BT}aapt" dump badging build/android/$REL > badging-release.txt
+          if ! grep -q "application-debuggable" badging-dev.txt; then echo "dev APK is not a debug build"; exit 1; fi
+          if grep -q "application-debuggable" badging-release.txt; then echo "release APK is debuggable"; exit 1; fi
+          if ! grep -q "versionCode='${{ github.run_number }}'" badging-release.txt; then echo "release APK versionCode not stamped"; exit 1; fi
+          sha256sum build/android/$REL | tee -a apk-sha256.txt
+          echo "RELEASE APK PASS: same keystone, not debuggable"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apk-release
+          path: build/android/${{ env.APK_RELEASE }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: candidate-provenance
+          path: |
+            candidate-sha.txt
+            apk-sha256.txt
       - name: Publish to the "dev" release (main only)
         # One fixed release: Releases -> dev -> tap the APK. version.json goes up LAST so a
         # phone never sees a build number before its APK is there.
@@ -204,6 +339,42 @@ jobs:
         with:
           name: web
           path: build/web
+      - name: Export debug web build (FORCE TWIST testing only; never published)
+        # Dec 1 (Duff): testers pin CROSS PREP from the DEV MENU (F1, 3-finger tap, 5 taps on the version).
+        # A debug export keeps that menu; the release export above is the one Pages and itch get.
+        if: github.event_name == 'pull_request'
+        run: |
+          mkdir -p build/web-debug
+          godot --headless --path . --export-debug "Web" build/web-debug/index.html 2>&1 | tee web-debug.log
+          test -f build/web-debug/index.html && test -f build/web-debug/index.pck
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'pull_request'
+        with:
+          name: web-debug-force-twist
+          path: build/web-debug
+      - name: Release web has no DEV MENU; debug web pins CROSS PREP (real browser)
+        if: github.event_name == 'pull_request'
+        run: |
+          set -euo pipefail
+          python3 -m pip install playwright pillow numpy
+          python3 -m playwright install --with-deps chromium
+          sudo apt-get install -y -qq tesseract-ocr
+          python3 -m http.server 8766 --bind 127.0.0.1 --directory build/web > /tmp/rush-rel.log 2>&1 &
+          REL=$!
+          python3 -m http.server 8767 --bind 127.0.0.1 --directory build/web-debug > /tmp/rush-dbg.log 2>&1 &
+          DBG=$!
+          trap 'kill $REL $DBG' EXIT
+          python3 tools/web_devmenu_check.py http://127.0.0.1:8766/index.html devmenu-check release | tee devmenu-release.log
+          python3 tools/web_devmenu_check.py http://127.0.0.1:8767/index.html devmenu-check debug | tee devmenu-debug.log
+          grep -q '^WEB RELEASE HAS NO DEV MENU PASS$' devmenu-release.log
+          grep -q '^WEB DEBUG FORCE TWIST PASS$' devmenu-debug.log
+      - uses: actions/upload-artifact@v4
+        if: always() && github.event_name == 'pull_request'
+        with:
+          name: devmenu-check
+          path: |
+            devmenu-check
+            devmenu-*.log
       - name: Browser save, reload, Continue and discard (real Web export)
         if: github.event_name == 'pull_request'
         run: |
@@ -249,7 +420,7 @@ jobs:
           unzip -qo butler.zip -d butler && chmod +x butler/butler
           VER="0.1.${{ github.run_number }}"
           ./butler/butler push "$WEBZIP" "$ITCH_TARGET:html5" --userversion "$VER"
-          ./butler/butler push build/android/$APK "$ITCH_TARGET:android" --userversion "$VER"
+          ./butler/butler push build/android/$APK_RELEASE "$ITCH_TARGET:android" --userversion "$VER"   # release export: no DEV MENU
           ./butler/butler status "$ITCH_TARGET"
       - name: Publish the web build to GitHub Pages (main only)
         # Play link: https://duffpowell-commits.github.io/Rush/ (Settings -> Pages -> branch gh-pages, once).

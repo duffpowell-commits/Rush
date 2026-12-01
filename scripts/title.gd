@@ -64,11 +64,23 @@ func _build() -> void:
 		best.add_theme_constant_override("outline_size", 8)
 		best.add_theme_color_override("font_outline_color", Art.PAPER_INK)
 		col.add_child(best)
+	if int(st.get_value("weeks_won")) > 0:   # the week (build 135 candidate): finished Mon-Sat runs
+		var won := UI.label("WEEKS SERVED: %d%s" % [int(st.get_value("weeks_won")), ("  |  BEST WEEK %s, %d/3 STARS" % [str(st.get_value("best_week")), int(st.get_value("best_stars"))]) if str(st.get_value("best_week")) != "" else ""], 20, Art.FLAME)
+		won.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		won.name = "WeeksWon"
+		won.add_theme_constant_override("outline_size", 8)
+		won.add_theme_color_override("font_outline_color", Art.PAPER_INK)
+		col.add_child(won)
 	var save: Node = get_node("/root/Save")
 	if save.exists():
 		var d: Dictionary = save.read()
 		if not d.is_empty():
-			col.add_child(Art.primary(UI.button("CONTINUE: SERVICE %d" % int(d.get("level", 1)), func(): _play(true), 96)))
+			var lv := int(d.get("level", 1))
+			var days: Array = preload("res://scripts/game.gd").DAYS   # one list of days, shared with the game
+			var where := ("CONTINUE: %s" % ("SATURDAY FINALE" if lv == 6 else "%s %d/6" % [days[lv - 1], lv])) if str(d.get("mode", "week")) == "week" and lv >= 1 and lv <= 6 else "CONTINUE: ENDLESS %d" % lv
+			var cont := Art.primary(UI.button(where, func(): _play(true), 96))
+			cont.name = "Continue"
+			col.add_child(cont)
 		else:
 			col.add_child(UI.label("SAVED NIGHT UNREADABLE", 20, UI.ink()))
 		col.add_child(UI.button("NEW GAME", func(): _play(false)))

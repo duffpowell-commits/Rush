@@ -1,3 +1,39 @@
+# Dec 1 — Combined candidate + release APK for itch (Duff: "Yes")
+
+One branch for Duff/Vig: the Mon-Sat week with stars (PR #59), dish-specific CROSS PREP with "cake skips" (PR #60) and the FORCE TWIST dev pin (PR #58), merged with both sides kept. Prep ingredient lines on tickets keep a 10 px floor (the pairing test's), plain station lines 11 px. The dev APK stays a debug export (DEV MENU, TUNE, in-app updates from the "dev" release) because Duff tunes from it; itch's Android channel now gets a separate **release** export signed with the same keystone, with no DEV MENU and no in-app updater (itch updates it). CI checks both APKs have the same certificate, the itch one isn't debuggable, and the release web build has no DEV MENU.
+
+# Dec 1 — Week grade and stars (Duff: "Do d and c like you suggested")
+
+D: the six day grades average into one week grade. C: the victory card shows 1-3 stars: week served, no table walked all week, week grade A or better. The title shows the best week and most stars. Display only: a day's walks are saved alongside its grade (`week_walks`, inside save v10, which this PR introduces). An old save's unknown days can't earn the walk star. The week now saves as endless before the weeks-won count, so a crash can't count a week twice. Saturday rules A/B still wait on Duff.
+
+# Dec 1 — Build 135 candidate: the Mon-Sat week (prototype, no balance change)
+
+Blitzo: 8/10 overall, replayability 6.5/10 (no goal in the endless loop, comfortable upgraded kitchens, every run starts the same). Services 1-6 are now Monday to Saturday with a Saturday finale card, a week strip, a WEEK SERVED victory screen and KEEP COOKING into endless 7+. Formulas, twists, prices and the deal are unchanged: the same 40 real-tap nights play row for row as build 135, schedule digest and late-service CSV identical. Save v10 adds `mode`/`week`; v9 saves past Saturday load as endless, earlier ones as this week (earlier grades shown OK). Finale rules (fixed twist, LAST CALL table, stars, week grade) are written up in [WEEK_FINALE_PROPOSAL](WEEK_FINALE_PROPOSAL.md) for Duff's call, not built. Daily seed, alternate crew, unlocks and rotating shop are in [REPLAYABILITY](REPLAYABILITY.md), not built. Polish: ticket station lines 11 px+ and darker, walk-chip reasons never under 10 px, free RUN counted when naming a runner and "FREE RUN USED" when it's gone, shop says what you bought. Jam build untouched; no merge or publication until Duff/Vig verify.
+
+# Dec 1 — CROSS PREP: one ingredient per dish (Duff)
+
+Station-wide ingredients made the cake take steak strips. Each dish now has its own believable pairing, prepped at another station (`Kitchen.PREP_FOR`); cake is exempt and simply skips a prep turn. Every dish preps at the same station as before, so walks, AP and the S4 debut hold. Passing the cake's turn on keeps the prep count (-1%) but made late shop-kit services about 3 points harder over 500 seeds; letting cake simply skip keeps difficulty but has about 13% fewer prep dishes. **Duff picked "cake skips"** (Dec 1): difficulty matches the old pairings within noise ([numbers](benchmarks/cross-prep-pairings.md)). Fresh-eyes review caught an old save with an already-prepped cake crashing its card; it now loads as a plain cake. Old active saves are moved to the new pairings on load; a saved cake prep is dropped, and its ticket keeps the minute it was given. Cards, the hint, the action button and All Orders all say the ingredient, its station and where the dish fires.
+Testing: PR #58's FORCE TWIST pin drives forced CROSS PREP checks. CI adds a debug Web artifact (`web-debug-force-twist`) and a real-browser check that the release Web export (Pages/itch) opens no DEV MENU and the debug one pins CROSS PREP. **Open:** the Android APK is a debug export and has the DEV MENU (5 taps on the version), and on main it is also pushed to itch's android channel. Changing that touches signing, so it waits for Duff.
+
+# Nov 30 — Dev menu can force tonight's service twist
+
+Blitzo's build 130 review never saw CROSS PREP from S4 to part of S8. That is luck: from service 4 each service rolls 1 of 7 twists, so a run can easily miss it. Testers needed a way to pin the next twist, especially to check the new in-context CROSS PREP teaching, without changing the schedule for normal play.
+
+The existing DEV MENU (debug exports and the editor only) now has FORCE TWIST (S4+). It starts on RANDOM and cycles through the seven EVENT_IDS names. The choice is session-only, like GOD MODE. When RANDOM, kitchen.start still takes the natural roll, including the same rng draw, so event-schedule digests and rule tests stay identical. A pinned id replaces the roll only from service 4 on; service 1 stays plain, service 3 keeps its fox night, and service 2 stays a mild VIP/critic roll. No balance, save, shop, or presentation changes.
+
+# Nov 30 — Build 130 follow-up: cross-prep is luck, the screen tells the truth
+
+Blitzo rated build 130 8.5/10 and saw no cross-prep from S4 to part of S8. Measured, not assumed: build 128 and 130 deal identical services (5,000 seeds × 8 services, one digest) and identical natural campaigns (40 seeds, real taps). Each service from S4 rolls 1 of 7 twists; no cross-prep through S7 happens 54% of the time. Not a regression, so the schedule and every balance number stay as they are. Guaranteeing it would be a design call for Duff ([report](benchmarks/build130-event-schedule.md)).
+UI fixes, all presentation: COOK FIRST hint/tab only while two orders have a dish left to pick; ASCII instead of a glyph the bundled font lacks ("LV 2 TO 3"; rule test scans every script string); a spent cook at a full pass says "NO AP TO RUN" plus who can run; walk chips name the cook's own spot (HERE) and why a walk is cheap (LIGHT FEET, LONG STRIDE, CAP 2); a walking portrait's landing spot is that cook's target; stacked cooks' meters carry their name and say when the change lands; a cooking pan's button says when PLATE opens and a tap on it explains, spending nothing. The cross-prep banner now says "<STATION> FIRES FIRST, THEN PREP" when the kitchen's existing order (`action_here` fires an as-urgent dish first) would otherwise contradict it. Kitchen rules, shop, prices, perks, save v9, art untouched.
+
+# Nov 30 — Cross-prep teaching, not a difficulty nerf
+
+Player reports S5 cross-prep as first wall. Teach actual ingredient PREP → dish FIRE when a live ticket requires it; restore the hint from existing saved flags. Keep all AP, price, stress, grace, progression and other formulas. Matched late-service action-economy benchmark shows detours and more work; no balance adjustment without Duff’s approval.
+
+# Nov 30 — Build 128 feedback
+
+Keep build 128's rules, economy, save, shop, cook selection and destination nameplates. Fix the guide's state and actor checks, protect ambiguous crew gestures from station fallback, name the movement cost unit and busy pan, and label the next perk-earned level without changing progression. Matched six seeds and 18 services plus a four-service purchased-upgrade replay against the exact baseline, identical. Draft-only exact-head CI; no merge or publication.
+
 # Nov 30 — Build 126 web-review follow-up
 
 Keep all of PR #54. Explicit moving destination, separated animated crew hit lanes, manual selection precedence, retained tutorial dish identity and RUN priority, inline shop welcome. Matched six seeds and 18 services against build 124: same next-service counts and results, so no balancing changes. Preserve art, price, save v9 and signing. Real browser persistence validation is a PR-only CI test against the export, not equivalent to native launch checks. Build 127 found loss of saved ticket starting clocks on Continue; preserve existing t0 on read to keep the same speed score after reload, without changing v9 schema or formulas. Draft only; no merge or publication.

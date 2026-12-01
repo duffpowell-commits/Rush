@@ -1,3 +1,55 @@
+# Dec 1 — Combined candidate `preview/build135-combined` (draft)
+
+- = PR #59 (`fd5c3d4`, week + stars) merged with PR #60 (`dd16a53`, per-dish prep, cake skips, on PR #58's FORCE TWIST pin). Conflicts were the ticket line (campaign's larger words + pairing's ingredient line), test tails, CI steps and these logs; all kept from both sides.
+- Ticket floor: plain station lines 11 px, prep ingredient lines 10 px (`tests/build135_polish.gd`). Campaign baseline: `docs/benchmarks/combined-campaign.txt` (gameplay rows identical to #60's, plus 18 week victories).
+- APKs: `Rush.apk` (debug, DEV MENU, dev release + in-app updates, unchanged) and `Rush-release.apk` (release, same keystone, no DEV MENU, `Updater` off: `Config.dev_build()`), the one butler pushes to itch's android channel on main. Web release has no DEV MENU (browser-checked); `web-debug-force-twist` is the PR-only debug web artifact.
+- Waiting on: Duff/Vig on a phone, then a merge decision. No merge or publish.
+
+# Dec 1 — Build 135 candidate: Mon-Sat week + polish (draft)
+
+- Base: PR #57 head `5ff0d2584d80c10b7b611dea03c0e7009aca2706` (build 135). Branch `preview/build135-campaign`. Jam build and main untouched.
+- Week: services 1-6 = MON-SAT (`game.gd` `mode`, `week_grades`, `service_title`, `week_strip`, `victory`, `is_finale`). Saturday finale card; victory screen (KEEP COOKING → endless 7, NEW WEEK, TITLE); `weeks_won` setting on the title; loss says the day and offers RETRY <DAY> / NEW WEEK. Save v10 (`mode`, `week`) with migration. No formula, twist or price change.
+- Evidence: 40 matched real-tap nights identical to build 135 (18 win the week, all 18 KEEP COOKING, 17 reach S8; `docs/benchmarks/build135-campaign.txt`, CI diffs it). `tests/week_render.gd` (3 sizes + HUGE): Monday to victory to endless 7, Thursday loss clears save, v9 endless and v9 mid-service resume, title CONTINUE. `tests/build135_polish.gd` (3 sizes). Rules 72/72; AUTOPLAY PASS with WEEK PASS. [Renders](renders/build135-campaign/).
+- Dec 1 (Duff: "Do d and c"): week grade (six days averaged) and 1-3 stars on the victory card (served / no walks / A or better), best week + stars on the title. `week_grade`, `week_stars`, `star_row`; `week_walks` in save v10. STARS PASS in autoplay; LARGE and HUGE victory fit on 360x640.
+- Waiting on Duff: Saturday rule A or B ([proposal](WEEK_FINALE_PROPOSAL.md)); replayability ideas ([doc](REPLAYABILITY.md)). Then Duff/Vig verify the candidate on a phone. No merge or publish.
+
+# Dec 1 — Dish-specific CROSS PREP (draft, from PR #58)
+
+- Base: PR #58 head `723ba9a` (FORCE TWIST pin), itself on build 135 `5ff0d25`. Branch `preview/cross-prep-pairings`. The Mon-Sat branch (PR #59) is untouched; a trial merge conflicts in 5 small spots, all resolvable by keeping both sides. The merged tree passes 77 rule tests, the week test and the pairing test. Two follow-ups for the integration: a combined campaign baseline, and the campaign polish test's 11 px ticket floor versus the 10 px "GARLIC BUTTER: COLD".
+- Pairings: `Kitchen.PREP_FOR`, `prep_station`, `prep_name`. Cake exempt and skips its prep turn (Duff's pick: keeps difficulty; ~13% fewer prep dishes). `_ticket_from` moves legacy saved prep to the new pairing on load.
+- Words: `game.prep_words()` = "PREP BLUE CHEESE AT COLD"; card title "BURGER 2T >GRILL" over "BLUE CHEESE: COLD"; hint "T8 BURGER: PREP BLUE CHEESE AT COLD, THEN FIRE AT GRILL"; button "PREP … AT COLD / T8 BURGER > GRILL"; after PREP "… READY, NOW FIRE AT GRILL".
+- Tests: rules 74 (pairings, cake-skip rule, legacy saves incl. an already-prepped cake); `tests/cross_prep_pairings.gd` at 3 sizes + HUGE (every pairing card at 10 px or more, button/hint, six forced S4s played by taps, all complete); autoplay PAIRING PASS; `tools/web_devmenu_check.py` (release: no menu; debug: FORCE TWIST → CROSS PREP). [Balance](benchmarks/cross-prep-pairings.md), [renders](renders/cross-prep-pairings/).
+- Android APK: the dev APK is a debug export with the DEV MENU; the combined candidate adds a release APK for itch (see the top entry). No merge or publish.
+
+# Nov 30 — Dev menu force-twist (draft, stacked on PR #57)
+
+- There is no STATUS.md in this repo; this handoff is the status file.
+- Base: PR #57 head `5ff0d2584d80c10b7b611dea03c0e7009aca2706` on branch `ccr-b1ddf918-7ac7bj` (itself stacked on PR #56 / `preview/build128-followup` at build 130). #56 was still open, so this change sits on the current tip of that stack, not on main.
+- Adds FORCE TWIST (S4+) to the existing DEV MENU: RANDOM (default) or one of the seven service twists, so a tester can pin CROSS PREP and check the in-context teaching. Session-only, dev builds only. Normal play and the event-schedule digest are unchanged when left on RANDOM. No gameplay, balance, or save changes.
+- How to use: open the DEV MENU (five taps on the title version, three-finger tap, or F1), tap FORCE TWIST (S4+) until it shows the twist you want, then start or skip to a service from 4 on.
+- Draft only: no merge, no publication.
+
+# Nov 30 — Build 130 follow-up (draft, PR from exact build 130 head)
+
+- Base: PR #56 head `6655d3afa55ad81aebacab31ad5cac4b1b327da8` (fetched from GitHub, not a reconstruction). Branch `ccr-b1ddf918-7ac7bj`. Blitzo: 8.5/10, S5 B 12/12, S6 A+ 13/13, S7 A 16/16, no cross-prep S4 to part of S8.
+- Cause: randomized. 1-in-7 twist roll per service from S4; no cross-prep S4-S7 is 54%. Build 128 = 130 = this branch on 5,000-seed schedule digest and 40 matched continuous S1-S8 campaigns (17 reach S8, 9 of them never see it; it showed with guidance in all 16 services it rolled). [Report](benchmarks/build130-event-schedule.md). No schedule or balance change.
+- Fixed (presentation only): stale TAP TICKET: COOK FIRST, missing → glyph, NO MOVES beside TO RUN, unexplained walk discounts/FREE STEP and own spot, walking-portrait hit targets, stacked-cook stress, silent premature PLATE taps, cross-prep banner vs button order. Invalid actions already spent nothing (now a 40-seed property test). [Renders](renders/build130-followup/).
+- Checks: `tools/test.sh` 69/69 (3 new; 2 seen failing on build 130 first, the no-spend property already held); full AUTOPLAY PASS with new CROSS PREP GUIDANCE PASS + CROSS PREP TOUCH PASS (natural S4 roll, real touch walk/PREP/FIRE, AP = walks + jobs); new `tests/build130_followup.gd` at 360×640, 390×780, 960×540; every prior rendered CI check passes; late-service CSV identical. CI adds the follow-up, schedule digest and campaign diff. APK/web/browser save on CI.
+- Not done: physical phone play, Blitzo rerating, Duff's release check. Draft only: no merge, no publish.
+
+# Nov 30 — Service 5–6 cross-prep follow-up (draft)
+
+- Blitzo reported B grades S3/S4, one walk S4 and first wall at S5 cross-prep. Keep build 129/PR #56 improvements and exact build 128 balance. The event is possible from S4, not fixed to S5.
+- Tonight explains PREP at the ingredient station (ordinary 1 AP, available Prep Hand can be free), no pan or carrying; FIRE at dish station. Live banner names actual table, dish and stations (PREP source → FIRE destination), then PREPPED → FIRE. It follows live saved ticket flags rather than mutating selection or adding tutorial save fields; restores across Continue. Burn warnings retain precedence, no AP or kitchen rule changes.
+- Added 18 first-trigger, actual walk/PREP/FIRE, save/resume both before and after PREP, text bounds, and ended-service checks; added six-service paid-upgrade replay and late deliberate-loss save clear. [Matched late-service benchmark](benchmarks/build128-cross-prep.md): 342 identical independent rows, 11 matched continuous attempts (seed 202 completes six, others retained as losses). [Rendered evidence](renders/cross-prep-followup/), including Huge/high-contrast. CI checks these alongside all prior checks. Physical phone remains pending; draft only, no merge/publication.
+
+# Nov 30 — Build 128 follow-up (draft candidate)
+
+- Exact parent requested: PR #55 `809d66f595d77d0ddd3943a418a15769532abf2b`; normal fetch was blocked, so recovered 34 changed blobs through GitHub, verified their hashes and the full remote tree `d0357fade9a0097034653ce73c1186e567a92cfe`. Remote candidate is to use the actual parent, not the local reconstruction commit.
+- Reproduced premature PLATE text (step label was independent of pan readiness), unnecessary END TURN (only selected cook was checked before PASS), ambiguous moving portrait gap falling through to station taps, and reward sheet announcing LEVEL UP with current LV 1. The cue now checks actual pan and eligible cook, names the alternate cook if needed (including available FIRE while another dish cooks), and preserves manual selection and RUN priority. Ambiguous portrait press/release cannot become a station move. Walk chips name AP, help explains action points and busy pans; PAN BUSY replaces ambiguous OCCUPIED. Perk reward shows current → earned level.
+- Unchanged kitchen rules, shops, prices, save v9, art, nameplate destination, and signing key. 66/66 rule tests, fail-first follow-up fixture, native touch/guidance/launch-save at 360×640, 390×780 and 960×540, menu/order sheet at 390×780. Rendered four-service input-handler replay and the original baseline produce identical seed-7 outcomes and real purchases; six matched seeds / 18 services identical. [Balance report](benchmarks/build128-matched.md), [renders](renders/build128-followup/).
+- Candidate CI checks out the explicit PR head, stamps the actual checkout SHA, verifies APK signing and uploads provenance. Existing real-browser save test retained. Physical Android touch/crossing, interruptions and update-over-build-128, plus phone browser reload and accessibility, remain device checks. Do not merge or publish.
+
 # Build 126 web-review follow-up (Nov 30)
 
 - Exact parent PR #54 `f616098f0641bc8d4c5b0bda7718a405239b3638`. Local checkout started at build 124; pulled all 16 changed blobs from the exact GitHub revision, verified each hash; local baseline tree `af020673be695f52559b5381b730879624bda59a`. Draft only, no merge or publication.
