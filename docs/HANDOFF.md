@@ -1,3 +1,10 @@
+# Dec 1 — Combined candidate `preview/build135-combined` (draft)
+
+- = PR #59 (`fd5c3d4`, week + stars) merged with PR #60 (`dd16a53`, per-dish prep, cake skips, on PR #58's FORCE TWIST pin). Conflicts were the ticket line (campaign's larger words + pairing's ingredient line), test tails, CI steps and these logs; all kept from both sides.
+- Ticket floor: plain station lines 11 px, prep ingredient lines 10 px (`tests/build135_polish.gd`). Campaign baseline: `docs/benchmarks/combined-campaign.txt` (gameplay rows identical to #60's, plus 18 week victories).
+- APKs: `Rush.apk` (debug, DEV MENU, dev release + in-app updates, unchanged) and `Rush-release.apk` (release, same keystone, no DEV MENU, `Updater` off: `Config.dev_build()`), the one butler pushes to itch's android channel on main. Web release has no DEV MENU (browser-checked); `web-debug-force-twist` is the PR-only debug web artifact.
+- Waiting on: Duff/Vig on a phone, then a merge decision. No merge or publish.
+
 # Dec 1 — Build 135 candidate: Mon-Sat week + polish (draft)
 
 - Base: PR #57 head `5ff0d2584d80c10b7b611dea03c0e7009aca2706` (build 135). Branch `preview/build135-campaign`. Jam build and main untouched.
@@ -5,6 +12,21 @@
 - Evidence: 40 matched real-tap nights identical to build 135 (18 win the week, all 18 KEEP COOKING, 17 reach S8; `docs/benchmarks/build135-campaign.txt`, CI diffs it). `tests/week_render.gd` (3 sizes + HUGE): Monday to victory to endless 7, Thursday loss clears save, v9 endless and v9 mid-service resume, title CONTINUE. `tests/build135_polish.gd` (3 sizes). Rules 72/72; AUTOPLAY PASS with WEEK PASS. [Renders](renders/build135-campaign/).
 - Dec 1 (Duff: "Do d and c"): week grade (six days averaged) and 1-3 stars on the victory card (served / no walks / A or better), best week + stars on the title. `week_grade`, `week_stars`, `star_row`; `week_walks` in save v10. STARS PASS in autoplay; LARGE and HUGE victory fit on 360x640.
 - Waiting on Duff: Saturday rule A or B ([proposal](WEEK_FINALE_PROPOSAL.md)); replayability ideas ([doc](REPLAYABILITY.md)). Then Duff/Vig verify the candidate on a phone. No merge or publish.
+# Dec 1 — Dish-specific CROSS PREP (draft, from PR #58)
+
+- Base: PR #58 head `723ba9a` (FORCE TWIST pin), itself on build 135 `5ff0d25`. Branch `preview/cross-prep-pairings`. The Mon-Sat branch (PR #59) is untouched; a trial merge conflicts in 5 small spots, all resolvable by keeping both sides. The merged tree passes 77 rule tests, the week test and the pairing test. Two follow-ups for the integration: a combined campaign baseline, and the campaign polish test's 11 px ticket floor versus the 10 px "GARLIC BUTTER: COLD".
+- Pairings: `Kitchen.PREP_FOR`, `prep_station`, `prep_name`. Cake exempt and skips its prep turn (Duff's pick: keeps difficulty; ~13% fewer prep dishes). `_ticket_from` moves legacy saved prep to the new pairing on load.
+- Words: `game.prep_words()` = "PREP BLUE CHEESE AT COLD"; card title "BURGER 2T >GRILL" over "BLUE CHEESE: COLD"; hint "T8 BURGER: PREP BLUE CHEESE AT COLD, THEN FIRE AT GRILL"; button "PREP … AT COLD / T8 BURGER > GRILL"; after PREP "… READY, NOW FIRE AT GRILL".
+- Tests: rules 74 (pairings, cake-skip rule, legacy saves incl. an already-prepped cake); `tests/cross_prep_pairings.gd` at 3 sizes + HUGE (every pairing card at 10 px or more, button/hint, six forced S4s played by taps, all complete); autoplay PAIRING PASS; `tools/web_devmenu_check.py` (release: no menu; debug: FORCE TWIST → CROSS PREP). [Balance](benchmarks/cross-prep-pairings.md), [renders](renders/cross-prep-pairings/).
+- Open for Duff: the Android APK is a debug export, so it has the DEV MENU (and is pushed to itch on main). No merge or publish.
+
+# Nov 30 — Dev menu force-twist (draft, stacked on PR #57)
+
+- There is no STATUS.md in this repo; this handoff is the status file.
+- Base: PR #57 head `5ff0d2584d80c10b7b611dea03c0e7009aca2706` on branch `ccr-b1ddf918-7ac7bj` (itself stacked on PR #56 / `preview/build128-followup` at build 130). #56 was still open, so this change sits on the current tip of that stack, not on main.
+- Adds FORCE TWIST (S4+) to the existing DEV MENU: RANDOM (default) or one of the seven service twists, so a tester can pin CROSS PREP and check the in-context teaching. Session-only, dev builds only. Normal play and the event-schedule digest are unchanged when left on RANDOM. No gameplay, balance, or save changes.
+- How to use: open the DEV MENU (five taps on the title version, three-finger tap, or F1), tap FORCE TWIST (S4+) until it shows the twist you want, then start or skip to a service from 4 on.
+- Draft only: no merge, no publication.
 
 # Nov 30 — Build 130 follow-up (draft, PR from exact build 130 head)
 

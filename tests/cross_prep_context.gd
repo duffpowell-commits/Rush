@@ -58,7 +58,7 @@ func _initialize() -> void:
 	game.pick_tid = tid
 	game._after_move()
 	var cue: String = game.cross_prep_cue()
-	check(cue.contains(dish) and cue.contains("PREP " + game.Kitchen.STATIONS[source]) and cue.contains("FIRE " + game.Kitchen.STATIONS[dest]), "first trigger names actual dish, source PREP and destination FIRE")
+	check(cue.contains(dish) and cue.contains("PREP %s AT %s" % [game.Kitchen.PREP_FOR[dish][1], game.Kitchen.STATIONS[source]]) and cue.contains("FIRE AT " + game.Kitchen.STATIONS[dest]), "first trigger names actual dish, source PREP and destination FIRE")
 	var font := ThemeDB.fallback_font
 	var box := Vector2(game.field.size.x - 32, 26)
 	var fs: int = game.fit_scaled_text(font, cue, box, 18)
@@ -83,10 +83,10 @@ func _initialize() -> void:
 	game.act_btn.pressed.emit()
 	game._after_move()
 	check(game.k.crew[0].ap == ap_before - 1 and game.k.ticket(tid).items.any(func(it): return it.dish == dish and it.get("prepped",false)), "PREP costs ordinary one AP and unlocks dish")
-	check(game.cross_prep_cue().contains("FIRE " + game.Kitchen.STATIONS[dest]), "after PREP guide directs FIRE at cooking station")
+	check(game.cross_prep_cue().contains("FIRE AT " + game.Kitchen.STATIONS[dest]), "after PREP guide directs FIRE at cooking station")
 	game.checkpoint()
 	await reload_game()
-	check(game.k.ticket(tid).items.any(func(it): return it.dish == dish and it.get("prepped",false)) and game.cross_prep_cue().contains("FIRE " + game.Kitchen.STATIONS[dest]), "resume after PREP keeps ingredient complete and next action")
+	check(game.k.ticket(tid).items.any(func(it): return it.dish == dish and it.get("prepped",false)) and game.cross_prep_cue().contains("FIRE AT " + game.Kitchen.STATIONS[dest]), "resume after PREP keeps ingredient complete and next action")
 	await shot("prepped_resume")
 	game.tap(game.cook_visual_pos(1))
 	game.tap(game.station_rect(dest).get_center())

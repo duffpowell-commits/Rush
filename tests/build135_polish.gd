@@ -42,15 +42,21 @@ func _initialize() -> void:
 
 	# 1. Ticket rows: the station / PREP line is at least 11 px and never wider than its box.
 	var smallest := 99
+	var smallest_prep := 99   # an ingredient line ("GARLIC BUTTER: COLD") has its own floor, 10 px, like the pairing test
 	var prep_seen := false
 	for i in mini(game.rail_tickets().size(), 4):
 		var t: Dictionary = game.rail_tickets()[i]
 		for line in game.ticket_accessibility_layout(game.ticket_rect(i), t):
 			if line.kind == "state":
-				smallest = mini(smallest, int(line.size))
-				prep_seen = prep_seen or str(line.text).begins_with("PREP: ")
+				var it: Dictionary = t.items[line.item]
+				var is_prep: bool = it.has("needs") or it.get("prepped", false)
+				if is_prep:
+					smallest_prep = mini(smallest_prep, int(line.size))
+					prep_seen = true
+				else:
+					smallest = mini(smallest, int(line.size))
 				check(font.get_string_size(line.text, HORIZONTAL_ALIGNMENT_LEFT, -1, line.size).x <= line.box.size.x, "ticket line fits: " + str(line.text))
-	check(smallest >= 11, "ticket station lines at least 11 px (smallest %d)" % smallest)
+	check(smallest >= 11 and smallest_prep >= 10, "ticket station lines at least 11 px, prep lines 10 (smallest %d / %d)" % [smallest, smallest_prep])
 	# 2. Walk chips: the reason line is never under 10 px and names the perk or the cap.
 	var reasons: Array = []
 	for i in game.Kitchen.STATIONS.size():

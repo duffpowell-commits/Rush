@@ -67,7 +67,10 @@ func _ready() -> void:
 
 
 func _enabled() -> bool:
-	return OS.get_environment("UPDATER_TEST") == "1" or OS.get_name() == "Android"
+	# Dec 1 (Duff): the itch APK is a release export; itch updates it. Only the dev APK (a debug
+	# export, from the "dev" release) offers in-app updates, so a store copy never pulls the dev
+	# build with its DEV MENU.
+	return OS.get_environment("UPDATER_TEST") == "1" or (OS.get_name() == "Android" and Config.dev_build())
 
 
 func _local_code() -> int:

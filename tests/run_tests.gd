@@ -1679,3 +1679,108 @@ func test_week_grade_and_stars() -> void:
 	check(G.week_stars(["C", "B", "C", "C", "B", "C"], [0, 0, 0, 0, 0, 0]) == 2, "no walks, C week: two stars")
 	check(G.week_stars(["C", "D", "C", "C", "B", "C"], [1, 0, 0, 2, 0, 0]) == 1, "walks and a C week: one star")
 	check(G.week_stars(["A", "A", "A", "A", "A", "A"], [-1, -1, 0, 0, 0, 0]) == 2, "legacy unknown walks can't claim the walk star")
+## Dev menu force-twist: from service 4, a pinned EVENT_IDS key replaces the roll.
+## Empty / default leaves the natural deal identical. S1 and S3 stay plain; S2 stays mild.
+func test_forced_twist_pins_service_4() -> void:
+	var forced := Kitchen.new()
+	forced.start(4, 1, "prep")
+	check(forced.event == "prep", "service 4 force prep is CROSS PREP")
+	var marked := 0
+	for inc in forced.incoming:
+		for it in inc.ticket.items:
+			marked += int(it.has("needs"))
+	for ticket in forced.tickets:
+		for it in ticket.items:
+			marked += int(it.has("needs"))
+	check(marked > 0, "forced CROSS PREP marks dishes to PREP (%d)" % marked)
+	var a := Kitchen.new()
+	a.start(4, 17)
+	var b := Kitchen.new()
+	b.start(4, 17, "")
+	check(a.event == b.event and a.to_dict() == b.to_dict(), "empty force keeps the natural roll and deal")
+	var s1 := Kitchen.new()
+	s1.start(1, 5, "prep")
+	check(s1.event == "", "force does not add a twist to service 1")
+	var s3 := Kitchen.new()
+	s3.start(3, 5, "heat")
+	check(s3.event == "", "force does not add a twist to service 3")
+	var s2 := Kitchen.new()
+	s2.start(2, 5, "prep")
+	check(s2.event in Kitchen.MILD_EVENTS, "service 2 stays mild when a late twist is forced")
+	for ev in Kitchen.EVENT_IDS:
+		var k := Kitchen.new()
+		k.start(4, 3, ev)
+		check(k.event == ev, "service 4 can force %s" % ev)
+
+
+## Dec 1 (Duff): one believable ingredient per dish, prepped at another station; cake takes none.
+func test_prep_pairings_per_dish() -> void:
+	var want := {"BURGER": [3, "BLUE CHEESE"], "STEAK": [3, "GARLIC BUTTER"], "PASTA": [3, "PARMESAN"], "SALAD": [0, "STEAK STRIPS"]}
+	for dish in want:
+		check(Kitchen.PREP_FOR.get(dish, []) == want[dish], "%s takes %s at %s" % [dish, want[dish][1], Kitchen.STATIONS[want[dish][0]]])
+	for dish in Kitchen.DISHES:
+		var p: int = Kitchen.prep_station(dish)
+		check(p == -1 or (p != Kitchen.DISHES[dish].st and p < Kitchen.PASS_IX), "%s is prepped at another station" % dish)
+	check(Kitchen.prep_station("CAKE") == -1 and not Kitchen.PREP_FOR.has("CAKE"), "cake needs nothing")
+	check(Kitchen.PREP_FOR.keys().filter(func(d): return "STEAK" in Kitchen.PREP_FOR[d][1]) == ["SALAD"], "only the salad takes steak")
+
+
+## Same rule: every prep_every-th dish, except a cake, which skips its turn (Duff, Dec 1: "cake skips").
+## Forced CROSS PREP, services 4-6, 120 seeds: exactly the non-cake prep slots are marked, never a cake.
+func test_prep_frequency_kept() -> void:
+	var marked := 0
+	var slots := 0
+	var cakes := 0
+	for n in [4, 5, 6]:
+		for s in range(1, 121):
+			var k := Kitchen.new()
+			k.start(n, s, "prep")
+			var i := 0
+			for tk in k.tickets + k.incoming.map(func(inc): return inc.ticket):   # arrival order: the rail first
+				for it in tk.items:
+					i += 1
+					var slot: bool = i % k.prep_every == 1
+					slots += int(slot and it.dish != "CAKE")
+					marked += int(it.has("needs"))
+					cakes += int(it.dish == "CAKE" and it.has("needs"))
+					check(it.has("needs") == (slot and it.dish != "CAKE"), "marked exactly on a non-cake prep turn")
+					if it.has("needs"):
+						check(int(it.needs) == Kitchen.prep_station(it.dish), "marked at its own pairing")
+	check(cakes == 0 and marked == slots and marked > 1000, "%d marked = %d non-cake prep turns, no cake" % [marked, slots])
+
+
+## A service saved under the per-station pairings loads with each dish's own pairing; cake's is dropped.
+func test_legacy_prep_save_normalises() -> void:
+	var k := Kitchen.new()
+	k.start(4, 9)
+	var d: Dictionary = k.to_dict()
+	d.tickets = [{"id": 801, "table": 3, "time": 7, "t0": 10, "big": false, "items": [
+		{"dish": "CAKE", "state": "wait", "needs": 0}, {"dish": "STEAK", "state": "wait", "needs": 2}]},
+		{"id": 802, "table": 4, "time": 6, "t0": 6, "big": false, "items": [{"dish": "SALAD", "state": "wait", "prepped": true}]}]
+	var back := Kitchen.new()
+	check(back.from_dict(d), "legacy service loads")
+	var t: Dictionary = back.ticket(801)
+	check(not t.items[0].has("needs") and int(t.items[1].needs) == 3 and int(t.time) == 7 and int(t.t0) == 10, "cake freed, steak's prep stays at COLD (garlic butter), clocks kept")
+	check(back.ticket(802).items[0].get("prepped", false), "a prepped dish stays prepped")
+	check(Kitchen.prep_name(t.items[1]) == "GARLIC BUTTER", "steak's ingredient named")
+
+
+
+## Fresh-eyes PR #60: a cake already prepped under the old rules loads as a plain cake, and its card,
+## the hint and All Orders draw without an error.
+func test_legacy_prepped_cake_is_plain() -> void:
+	var k := Kitchen.new()
+	k.start(4, 9)
+	var d: Dictionary = k.to_dict()
+	d.tickets = [{"id": 811, "table": 3, "time": 7, "t0": 8, "big": false, "items": [{"dish": "CAKE", "state": "wait", "prepped": true}]}]
+	var back := Kitchen.new()
+	check(back.from_dict(d) and not back.ticket(811).items[0].has("prepped") and not back.ticket(811).items[0].has("needs"), "legacy prepped cake loads plain")
+	var g = load("res://scenes/game.tscn").instantiate()
+	root.add_child(g)
+	await process_frame
+	g.k.tickets = [{"id": 812, "table": 4, "time": 7, "t0": 8, "big": false, "items": [{"dish": "CAKE", "state": "wait", "prepped": true}]}]
+	var lines: Array = g.ticket_accessibility_layout(g.ticket_rect(0), g.k.tickets[0])
+	var rows: Array = lines.filter(func(l): return l.kind in ["dish", "state"]).map(func(l): return l.text)
+	check(rows.size() == 2 and rows[0] == "CAKE 2T" and rows[1] in ["at COLD", "COLD"] and g.cross_prep_cue() == "", "a stray prepped cake draws as a plain cake, no hint: " + str(rows))
+	g.queue_free()
+	await process_frame

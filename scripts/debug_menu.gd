@@ -3,15 +3,20 @@ extends CanvasLayer
 ## never in a release export. Open it: tap the version number on the title 5 times, tap with
 ## three fingers anywhere, or press F1.
 ## TUNE = live sliders for game feel (scripts/tune_panel.gd).
-## Scenes opt in to SKIP LEVEL with `func debug_skip_level()`. Games read DebugMenu.god_mode.
+## Scenes opt in to SKIP LEVEL with `func debug_skip_level()`. Games read DebugMenu.god_mode
+## and DebugMenu.forced_twist ("" = RANDOM, else a kitchen.EVENT_IDS key from service 4 on).
+## Why (Nov 30): testers could not reliably reach CROSS PREP (1 of 7 rolls from S4). This pin
+## is session-only, default RANDOM, so normal play and schedule tests stay unchanged.
 
 const UI = preload("res://scripts/ui.gd")
 const Config = preload("res://scripts/config.gd")
 const Tune = preload("res://scripts/tune_panel.gd")
+const Kitchen = preload("res://scripts/kitchen.gd")
 
 var enabled := false
 var god_mode := false
 var show_fps := false
+var forced_twist := ""                  # "" = RANDOM; an EVENT_IDS key applied when a service >= 4 starts
 var box: VBoxContainer
 var _fps: Label
 var _touches := {}
@@ -110,6 +115,14 @@ func open() -> void:
 		god_mode = not god_mode
 		god_b.text = "GOD MODE: " + ("ON" if god_mode else "OFF"))
 	box.add_child(god_b)
+	# Cycle RANDOM, then each of the seven S4+ twists. Stays put until changed, like GOD MODE.
+	var twist_b := UI.button("")
+	twist_b.text = _twist_label()
+	twist_b.pressed.connect(func():
+		_cycle_forced_twist()
+		twist_b.text = _twist_label())
+	box.add_child(twist_b)
+	box.add_child(UI.label("From service 4, pin tonight's twist. RANDOM is normal play.", 16, UI.DIM))
 	box.add_child(UI.button("TUNE (LIVE SLIDERS)", open_tune))
 	box.add_child(UI.button("SKIP LEVEL", func():
 		var s := get_tree().current_scene
@@ -131,6 +144,18 @@ func open() -> void:
 		Tune.clear()
 		close()))
 	box.add_child(UI.button("CLOSE", close))
+
+
+func _twist_label() -> String:
+	if forced_twist == "" or forced_twist not in Kitchen.EVENT_IDS:
+		return "FORCE TWIST (S4+): RANDOM"
+	return "FORCE TWIST (S4+): " + str(Kitchen.EVENTS[forced_twist][0])
+
+
+func _cycle_forced_twist() -> void:
+	var ids: Array = [""] + Kitchen.EVENT_IDS.duplicate()
+	var i := ids.find(forced_twist)
+	forced_twist = ids[(i + 1) % ids.size()]
 
 
 func close() -> void:

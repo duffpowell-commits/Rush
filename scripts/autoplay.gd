@@ -712,6 +712,27 @@ func _run() -> void:
 		await _click_node(get_tree().current_scene.find_child("Version", true, false))
 	await _frames(10)
 	_check(_find("GOD MODE") != null, "DEBUG PASS (dev menu opens)")
+	# Why: prove the force-twist control exists and pins CROSS PREP, then put it back to RANDOM
+	# so the rest of autoplay (and later natural-roll checks in a fresh run) stay unchanged.
+	var dm: Node = get_node("/root/DebugMenu")
+	var twist_was: String = dm.forced_twist
+	var saw_force: bool = _find("FORCE TWIST (S4+): RANDOM") != null
+	await _click("FORCE TWIST (S4+): RANDOM")
+	# Cycle to CROSS PREP (EVENT_IDS order: tour, fritz, vip, critic, heat, party, prep).
+	for i in 7:
+		if dm.forced_twist == "prep":
+			break
+		await _click(dm._twist_label())
+	var pinned := Kitchen.new()
+	pinned.start(4, 1, dm.forced_twist)
+	var force_ok: bool = saw_force and dm.forced_twist == "prep" and pinned.event == "prep"
+	dm.forced_twist = ""
+	if dm.box != null:
+		for child in dm.box.get_children():
+			if child is Button and str(child.text).begins_with("FORCE TWIST"):
+				child.text = dm._twist_label()
+				break
+	_check(force_ok and dm.forced_twist == twist_was, "FORCE TWIST PASS (S4+ pin CROSS PREP, then back to RANDOM)")
 	_shot("debug_menu")
 
 	# 3D character standard (docs/MOVEMENT_3D.md): full range of movement, every system proven.
@@ -1440,8 +1461,16 @@ func _polish_checks(game: Node) -> void:
 	await _frames(2)
 	var prepped: bool = not kk.tickets[0].items[0].has("needs") and kk.tickets[0].items[0].get("prepped", false)
 	kk.crew[0].at = 3
-	_check(prep_btn.contains("PREP STEAK STRIPS T52") and prepped and kk.action_here(0) == "FIRE",
+	_check(prep_btn.contains("PREP STEAK STRIPS AT GRILL") and prep_btn.contains("T52 SALAD > COLD") and prepped and kk.action_here(0) == "FIRE",
 		"PREP PASS (grill button '%s', strips pulled, then COLD fires the salad)" % prep_btn.replace("\n", " "))
+	# Dec 1 (Duff): one ingredient per dish, never at the dish's own station; cake takes none; the card,
+	# the button and the hint name the same ingredient and station.
+	var pairs_ok := not Kitchen.PREP_FOR.has("CAKE")
+	for dish in Kitchen.PREP_FOR:
+		pairs_ok = pairs_ok and Kitchen.prep_station(dish) != Kitchen.DISHES[dish].st
+	var burger := {"dish": "BURGER", "state": "wait", "needs": Kitchen.prep_station("BURGER")}
+	_check(pairs_ok and game.prep_words(burger) == "PREP BLUE CHEESE AT COLD" and Kitchen.PREP_FOR["SALAD"][1] == "STEAK STRIPS",
+		"PAIRING PASS (%d dishes paired, cake skips; burger reads '%s')" % [Kitchen.PREP_FOR.size(), game.prep_words(burger)])
 	# DOUBLE BURNERS (shop): one FIRE cooks fries for two tables.
 	kk.event = ""
 	kk.batch_stations = [1]
@@ -1650,8 +1679,8 @@ func _cross_prep_checks(game: Node) -> void:
 	for ch in game.get_children():
 		if ch.name.begins_with("Coach_") and ch.visible and not ch.is_queued_for_deletion():
 			coach_hidden = false
-	var guide_ok: bool = cue.contains("T%d" % order.t.table) and cue.contains(order.item.dish) and cue.contains("PREP " + Kitchen.STATIONS[src]) \
-		and cue.contains("FIRE " + Kitchen.STATIONS[dest]) and coach_hidden and not cue.contains("\u2192")
+	var guide_ok: bool = cue.contains("T%d" % order.t.table) and cue.contains(order.item.dish) and cue.contains("PREP %s AT %s" % [Kitchen.PREP_FOR[order.item.dish][1], Kitchen.STATIONS[src]]) \
+		and cue.contains("FIRE AT " + Kitchen.STATIONS[dest]) and coach_hidden and not cue.contains("\u2192")
 	_check(guide_ok, "CROSS PREP GUIDANCE PASS (natural S4 roll, seed %d, turn %d: '%s')" % [seed_used, kk.turn, cue])
 	# Touch: pick a cook who can reach the ingredient station, walk there, PREP, then FIRE at the dish's station.
 	var c := -1
@@ -1721,7 +1750,7 @@ func _cross_prep_checks(game: Node) -> void:
 		fired = kk.pans[dest].get("tid", 0) == order.t.id or (kk.pans[dest].get("more", []) as Array).has(order.t.id)
 	var spent2: int = ap1 - kk.crew[c].ap
 	_check(picked and at_src and fire_first >= 0 and prep_label.contains("PREP") and own_safe and not prepped_item.is_empty()
-		and prepped_cue.contains("PREPPED") and prepped_cue.contains("FIRE " + Kitchen.STATIONS[dest]) and fired and face_only and spent1 == want1 and spent2 == walk2 + 1,
+		and prepped_cue.contains("READY") and prepped_cue.contains("FIRE AT " + Kitchen.STATIONS[dest]) and fired and face_only and spent1 == want1 and spent2 == walk2 + 1,
 		"CROSS PREP TOUCH PASS (%s tapped, walked to %s,%s '%s', own-station tap spent nothing, %sFIRE at %s; AP %d = %d walk + jobs, then %d = %d walk + FIRE)" % [
 			kk.crew[c].name, Kitchen.STATIONS[src], (" cue '%s' then FIRE," % first_cue) if fire_first > 0 else "", prep_label.replace("\n", " "),
 			"END TURN, " if next_turn else "", Kitchen.STATIONS[dest], spent1, walk1, spent2, walk2])

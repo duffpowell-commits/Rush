@@ -420,7 +420,7 @@ func _refresh_hud() -> void:
 			act_btn.text += ": TOO LATE"
 	elif a == "PREP":   # what it pulls, and for which table
 		var pp := k.prep_pick(k.crew[sel].at, pick_tid)
-		act_btn.text = "PREP %s T%d" % [Kitchen.prep_name(pp.item), pp.t.table]
+		act_btn.text = "%s\nT%d %s > %s" % [prep_words(pp.item), pp.t.table, pp.item.dish, Kitchen.station_of(pp.item.dish)]
 
 	elif a == "RUN" and k.tray > 1:   # a tray: say how many plates go out on this one action
 		var n := mini(k.tray, k.window.size() + (0 if k.crew[sel].hand.is_empty() else 1))
@@ -552,7 +552,12 @@ func _new_service() -> void:
 	k.cook_perks = cook_perks.duplicate(true)
 	k.gone = gone.duplicate()
 	k.walk_limit = u.lives
-	k.start(level, rng.randi() if level > 1 else 0)
+	# Why: the dev menu can pin tonight's twist (CROSS PREP teaching). Empty/RANDOM leaves the roll alone.
+	var forced := ""
+	var dev := get_node_or_null("/root/DebugMenu")
+	if dev != null:
+		forced = str(dev.forced_twist)
+	k.start(level, rng.randi() if level > 1 else 0, forced)
 	lives_max = u.lives
 	lives = lives_max
 	sel = 0
@@ -1762,13 +1767,13 @@ func cross_prep_order() -> Dictionary:
 		orders.push_front(picked)
 		if pick_ix >= 0 and pick_ix < picked.items.size():
 			var it: Dictionary = picked.items[pick_ix]
-			if it.state == "wait" and (it.has("needs") or it.get("prepped", false)):
+			if it.state == "wait" and (it.has("needs") or (it.get("prepped", false) and Kitchen.PREP_FOR.has(it.dish))):
 				return {"t": picked, "item": it}
 	# Keep the just-prepared dish actionable until FIRE, even across reload.
 	for prepared in [true, false]:
 		for t in orders:
 			for it in t.items:
-				if it.state == "wait" and (it.get("prepped", false) if prepared else it.has("needs")):
+				if it.state == "wait" and ((it.get("prepped", false) and Kitchen.PREP_FOR.has(it.dish)) if prepared else it.has("needs")):
 					return {"t": t, "item": it}
 	return {}
 
@@ -1785,8 +1790,14 @@ func cross_prep_cue() -> String:
 		# Say so while the picked cook stands there, so the cue never contradicts the button.
 		if sel >= 0 and sel < k.crew.size() and not k.crew[sel].out and k.crew[sel].at == src and k.action_here(sel, false) == "FIRE":
 			return "T%d %s: %s FIRES FIRST, THEN PREP" % [order.t.table, it.dish, Kitchen.STATIONS[src]]
-		return "T%d %s: PREP %s, THEN FIRE %s" % [order.t.table, it.dish, Kitchen.STATIONS[src], dest]
-	return "T%d %s: PREPPED, NOW FIRE %s" % [order.t.table, it.dish, dest]
+		return "T%d %s: %s, THEN FIRE AT %s" % [order.t.table, it.dish, prep_words(it), dest]
+	return "T%d %s: %s READY, NOW FIRE AT %s" % [order.t.table, it.dish, str(Kitchen.PREP_FOR.get(it.dish, ["", "PREP"])[1]), dest]   # (cross_prep_order skips unpaired dishes)
+
+
+## One way to say a cross-prep dish everywhere (Dec 1, Duff): the ingredient, where it's prepped,
+## and (on tickets, in the title) where the dish fires. "PREP BLUE CHEESE AT COLD".
+func prep_words(it: Dictionary) -> String:
+	return "PREP %s AT %s" % [Kitchen.prep_name(it), Kitchen.STATIONS[int(it.needs)]] if it.has("needs") else ""
 
 
 func cross_prep_station() -> int:
@@ -1830,8 +1841,11 @@ func _coach_next() -> void:
 		return # The first-ticket checklist replaces generic prompts.
 	if k == null or paused or over or between or is_instance_valid(twist_box):
 		return
+	for ch in get_children():   # a stale COOK FIRST goes wherever it sits among the hints (build 130 review)
+		if ch.name == "Coach_pick" and pickable_tickets() < 2 and not ch.is_queued_for_deletion():
+			ch.queue_free()
 	for ch in get_children():
-		if ch.name.begins_with("Coach_"):
+		if ch.name.begins_with("Coach_") and not ch.is_queued_for_deletion():
 			# A hint the player hasn't acted on in COACH_TURNS turns retires, so it never parks over
 			# the line all night (RUSH IT sat through two services in the blind review).
 			if k.turn - int(ch.get_meta("turn", k.turn)) >= COACH_TURNS and ch.has_method("retire"):
@@ -1977,8 +1991,11 @@ func ticket_accessibility_layout(r: Rect2, t: Dictionary) -> Array:
 		# Build 135 (Blitzo: late tickets were hard to read): the station line gets more of the row and
 		# shorter words, so it fits a size you can read on a busy rail.
 		var sub: String = {"wait": Kitchen.station_of(it.dish), "cooking": "COOKING", "carried": "ON PASS", "served": "SERVED"}[it.state]
-		if it.state == "wait" and it.has("needs"):
-			sub = "PREP: " + Kitchen.STATIONS[int(it.needs)]
+		if it.state == "wait" and (it.has("needs") or (it.get("prepped", false) and Kitchen.PREP_FOR.has(it.dish))):
+			# Dec 1 (Duff): ingredient, its station and the dish's station on the card. Two lines: one won't
+			# fit a 122 px card above 8 px. The title carries where it fires; the line under it, the prep.
+			title += " >" + Kitchen.station_of(it.dish)
+			sub = ("%s: %s" % [Kitchen.prep_name(it), Kitchen.STATIONS[int(it.needs)]]) if it.has("needs") else "%s READY" % Kitchen.PREP_FOR[it.dish][1]
 		var title_h := 18.0 + rail_extra() / 6.0
 		lines.append(ticket_text_line("dish", title, Rect2(r.position.x + 6, y, r.size.x - 12, title_h), 15, n))
 		lines.append(ticket_text_line("state", sub, Rect2(r.position.x + 6, y + title_h, r.size.x - 12, dish_row_height() - title_h), 13, n))
@@ -2397,7 +2414,7 @@ func open_rail() -> void:
 		var t: Dictionary = orders[i]
 		var parts: Array[String] = []
 		for it in t.items:
-			parts.append("%s (%dT) — %s" % [it.dish, dish_turns(t, it), ("PREP " + Kitchen.STATIONS[int(it.needs)] if it.has("needs") else Kitchen.station_of(it.dish)) if it.state == "wait" else ("ON PASS" if it.state == "carried" else it.state.to_upper())])
+			parts.append("%s (%dT) — %s" % [it.dish, dish_turns(t, it), ((prep_words(it) + " > " + Kitchen.station_of(it.dish)) if it.has("needs") else Kitchen.station_of(it.dish)) if it.state == "wait" else ("ON PASS" if it.state == "carried" else it.state.to_upper())])
 		var b := UI.button("T%d  |  %d MIN%s\n%s" % [t.table, t.time, ("  URGENT" if t.time <= 2 else "") + ("  VIP" if t.get("vip", false) else ("  BIG" if t.big else "")), "\n".join(parts) + ("\nCOOK TOTAL %dT" % ticket_cook_total(t) if t.big else "")], func():
 			pick_tid = t.id
 			pick_ix = -1
