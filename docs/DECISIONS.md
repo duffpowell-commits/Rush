@@ -1,3 +1,8 @@
+# Dec 1 — CROSS PREP: one ingredient per dish (Duff)
+
+Station-wide ingredients made the cake take steak strips. Each dish now has its own believable pairing, prepped at another station (`Kitchen.PREP_FOR`); cake is exempt and its turn passes to the next dish. Every dish preps at the same station as before, so walks, AP, debut (S4) and frequency hold: forced S4-S6 runs and the natural schedule move by noise and about 1% fewer prep dishes ([numbers](benchmarks/cross-prep-pairings.md)). Old active saves are moved to the new pairings on load; a saved cake prep is dropped, and its ticket keeps the minute it was given. Cards, the hint, the action button and All Orders all say the ingredient, its station and where the dish fires.
+Testing: PR #58's FORCE TWIST pin drives forced CROSS PREP checks. CI adds a debug Web artifact (`web-debug-force-twist`) and a real-browser check that the release Web export (Pages/itch) opens no DEV MENU and the debug one pins CROSS PREP. **Open:** the Android APK is a debug export and has the DEV MENU (5 taps on the version), and on main it is also pushed to itch's android channel. Changing that touches signing, so it waits for Duff.
+
 # Nov 30 — Dev menu can force tonight's service twist
 
 Blitzo's build 130 review never saw CROSS PREP from S4 to part of S8. That is luck: from service 4 each service rolls 1 of 7 twists, so a run can easily miss it. Testers needed a way to pin the next twist, especially to check the new in-context CROSS PREP teaching, without changing the schedule for normal play.

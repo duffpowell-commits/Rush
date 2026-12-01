@@ -1,3 +1,11 @@
+# Dec 1 — Dish-specific CROSS PREP (draft, from PR #58)
+
+- Base: PR #58 head `723ba9a` (FORCE TWIST pin), itself on build 135 `5ff0d25`. Branch `preview/cross-prep-pairings`. The Mon-Sat branch (PR #59) is untouched; a trial merge conflicts in 5 small spots, all resolvable by keeping both sides. The merged tree passes 77 rule tests, the week test and the pairing test. Two follow-ups for the integration: a combined campaign baseline, and the campaign polish test's 11 px ticket floor versus the 10 px "GARLIC BUTTER: COLD".
+- Pairings: `Kitchen.PREP_FOR`, `prep_station`, `prep_name`. Cake exempt; `_set_up_event` passes its turn on. `_ticket_from` moves legacy saved prep to the new pairing on load.
+- Words: `game.prep_words()` = "PREP BLUE CHEESE AT COLD"; card title "BURGER 2T >GRILL" over "BLUE CHEESE: COLD"; hint "T8 BURGER: PREP BLUE CHEESE AT COLD, THEN FIRE AT GRILL"; button "PREP … AT COLD / T8 BURGER > GRILL"; after PREP "… READY, NOW FIRE AT GRILL".
+- Tests: rules 73 (pairings, frequency, legacy save); `tests/cross_prep_pairings.gd` at 3 sizes + HUGE (every pairing card at 10 px or more, button/hint, six forced S4s played by taps, all complete); autoplay PAIRING PASS; `tools/web_devmenu_check.py` (release: no menu; debug: FORCE TWIST → CROSS PREP). [Balance](benchmarks/cross-prep-pairings.md), [renders](renders/cross-prep-pairings/).
+- Open for Duff: the Android APK is a debug export, so it has the DEV MENU (and is pushed to itch on main). No merge or publish.
+
 # Nov 30 — Dev menu force-twist (draft, stacked on PR #57)
 
 - There is no STATUS.md in this repo; this handoff is the status file.
