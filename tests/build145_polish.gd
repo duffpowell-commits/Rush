@@ -1,0 +1,134 @@
+extends SceneTree
+## Build 145 polish (Blitzo's top 5 on PR #61, Dec 1): wide ticket text, the guided Monday's key to the
+## moves badge and "T", the move shown on the cook's own station before a tap, an END TURN confirm when a
+## pan would burn on the first two days, a points line that says what each part means, and a darker
+## backdrop behind the TONIGHT card.
+##   godot --path . --resolution 960x540 --script tests/build145_polish.gd -- --shots=DIR
+var failures := 0
+var shots := ""
+var game: Control
+
+
+func _initialize() -> void:
+	await process_frame
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--shots="):
+			shots = arg.trim_prefix("--shots=")
+	root.get_node("Save").clear()
+	root.get_node("Settings").set_value("low_graphics", true)
+	game = load("res://scenes/game.tscn").instantiate()
+	root.add_child(game)
+	current_scene = game
+	await settle()
+	if is_instance_valid(game.twist_box):
+		game.UI.close_sheet(game.twist_box)
+		game.twist_box = null
+	var k = game.k
+	var font: Font = ThemeDB.fallback_font
+	var wide: bool = game.ticket_rect(0).size.x >= 300.0
+	print("field %s, card width %d" % [game.field.size, int(game.ticket_rect(0).size.x)])
+
+	# 1. Ticket text: on a wide card the dish line is at least 19 and the state line 16, and both fit.
+	k.tickets = [{"id": 901, "table": 17, "time": 8, "t0": 8, "big": false,
+		"items": [{"dish": "BURGER", "state": "wait"}, {"dish": "FRIES", "state": "cooking"}]}]
+	var dish_min := 99
+	var state_min := 99
+	for line in game.ticket_accessibility_layout(game.ticket_rect(0), k.tickets[0]):
+		check(font.get_string_size(line.text, HORIZONTAL_ALIGNMENT_LEFT, -1, line.size).x <= line.box.size.x, "ticket line fits: " + str(line.text))
+		if line.kind == "dish":
+			dish_min = mini(dish_min, int(line.size))
+			check(game.dish_at(0, line.box.get_center()) == line.item, "dish row still taps its dish")
+		if line.kind == "state":
+			state_min = mini(state_min, int(line.size))
+	if wide:
+		check(dish_min >= 19 and state_min >= 16, "wide card: dish text >= 19, state >= 16 (got %d / %d)" % [dish_min, state_min])
+	else:
+		check(dish_min >= 12 and state_min >= 11, "phone card keeps its stacked lines (got %d / %d)" % [dish_min, state_min])
+
+	# 2. Guided Monday: a key to the moves badge and "T" while the step banner shows.
+	game._build()
+	await settle()
+	k = game.k
+	check(not game.guide_cue().is_empty(), "guided Monday banner is up")
+	check(game.has_method("guide_legend") and game.guide_legend().contains("MOVES LEFT") and game.guide_legend().contains("TURNS"),
+		"guided Monday explains moves left and T")
+	await shot("guided_legend")
+
+	# 3. The picked cook's move is on their own station before any tap.
+	var fired := false
+	for c in k.crew.size():
+		if k.action_here(c, false) == "FIRE":
+			game.sel = c
+			fired = true
+			break
+	game._after_move()
+	if fired:
+		var st: int = k.crew[game.sel].at
+		check(game.has_method("here_action_cue") and game.here_action_cue(st) == "FIRE BELOW", "station shows FIRE BELOW before a tap")
+		await shot("fire_below")
+	else:
+		check(false, "found a cook who can FIRE on Monday")
+
+	# 4. END TURN with a pan about to burn: the first press arms, the second ends the turn (days 1-2).
+	var pan_ix := -1
+	for i in k.pans.size():
+		if k.is_open(i) and i < 4:
+			pan_ix = i
+			break
+	k.pans[pan_ix] = {"dish": "BURGER", "left": 0, "sat": 99, "by": 0, "tid": 901}
+	game._after_move()
+	var turn_before: int = k.turn
+	check(game.has_method("end_confirm_needed") and game.end_confirm_needed(), "burn pending on day 1 needs a confirm")
+	game.end_btn.pressed.emit()
+	await settle()
+	check(k.turn == turn_before, "first END TURN press did not end the turn")
+	check(game.end_btn.text.contains("AGAIN"), "END TURN asks for a second tap: " + game.end_btn.text.replace("\n", " "))
+	await shot("end_confirm")
+	game.end_btn.pressed.emit()
+	await settle()
+	check(k.turn == turn_before + 1, "second press ends the turn")
+	game.end_turn()   # code callers never see the confirm
+	check(k.turn == turn_before + 2, "end_turn() from code is not held")
+
+	# 5. Points line: says what each part is out of.
+	game._grade_sheet("A", {"total": 97, "out": 60, "speed": 22, "pans": 15, "walks": 0, "critic": 0}, "", {"service": 1, "served": 3, "total": 3, "walked": 0, "tips": 25, "bonus": 30})
+	game._refresh_points()
+	await settle()
+	var pts: Label = game.find_child("Points", true, false)
+	check(pts != null and pts.text.contains("100 POINTS") and pts.text.contains("SERVED 60/60") and pts.text.contains("SPEED 22/25"), "points line explains its parts")
+	await shot("points")
+	game.UI.close_sheet(game.sheet_box)
+
+	# 6. TONIGHT card backdrop is near-opaque.
+	game.between = false
+	k.event = "critic"
+	game.tonight()
+	await settle()
+	if is_instance_valid(game.twist_box):
+		var dim: ColorRect = game.twist_box.get_meta("sheet").get_child(0)
+		check(dim.color.a >= 0.89, "TONIGHT backdrop alpha %.2f >= 0.9" % dim.color.a)
+		await shot("tonight")
+	else:
+		check(false, "TONIGHT card opened")
+
+	print("BUILD145 POLISH PASS" if failures == 0 else "BUILD145 POLISH FAIL")
+	quit(0 if failures == 0 else 1)
+
+
+func shot(name: String) -> void:
+	if shots.is_empty():
+		return
+	DirAccess.make_dir_recursive_absolute(shots)
+	game.field.queue_redraw()
+	await RenderingServer.frame_post_draw
+	root.get_texture().get_image().save_png(shots.path_join(name + ".png"))
+
+
+func settle() -> void:
+	for i in 4:
+		await process_frame
+
+
+func check(ok: bool, label: String) -> void:
+	print(("PASS " if ok else "FAIL ") + label)
+	failures += 0 if ok else 1

@@ -1,3 +1,15 @@
+# Dec 1 — Build 145 polish: Blitzo's top 5 (draft, Claude studio loop)
+
+- Base: main `a974893` (#61 merged, build 145). Branch `claude/new-session-rw5gbb`. Source: Blitzo's play review of build 145 on PR #61 (7/10, all polish, no mechanics change).
+- 1 Ticket text: cards >= 300 wide (`WIDE_CARD`, landscape/desktop) put dish + state side by side at full row height: 22/19 base, was 15/13 (measured 13/12 at 960x540). Phone cards unchanged.
+- 2 Guided Monday KEY card in the last empty rail slot: blue number on a cook = moves left, 2T = 2 turns to cook (`guide_legend`).
+- 3 The picked cook's move shows on their own empty station before a tap ("FIRE BELOW", `here_action_cue`). Station taps still never act (build 130 rule).
+- 4 END TURN on days 1-2 with a pan that burns: first press arms ("BURNS! TAP AGAIN TO END" + "PLATE IT FIRST?"), second ends (`_end_pressed`, `END_CONFIRM_DAYS`). Any other move disarms. `end_turn()` from code (bot/autoplay) is never held.
+- 5 Grade sheet: "97 OF 100 POINTS / SERVED 60/60, SPEED 22/25, NO BURNS 15/15" (+ walkouts/critic). TONIGHT card backdrop 0.9 (was 0.7).
+- Not done: the shop panel's small height shift after a purchase (Blitzo minor #6).
+- Evidence: `tests/build145_polish.gd` (seen failing on main: 11 FAILs; passes at 360x640, 390x780, 960x540; in CI). [Renders](renders/build145-polish/).
+- Waiting on: Blitzo's exact-build review on the PR, then Duff. No merge or publish.
+
 # Dec 1 — Combined candidate `preview/build135-combined` (draft)
 
 - = PR #59 (`fd5c3d4`, week + stars) merged with PR #60 (`dd16a53`, per-dish prep, cake skips, on PR #58's FORCE TWIST pin). Conflicts were the ticket line (campaign's larger words + pairing's ingredient line), test tails, CI steps and these logs; all kept from both sides.

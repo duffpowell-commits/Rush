@@ -212,7 +212,7 @@ func _build() -> void:
 	MenuArt.diner_button(undo_btn)
 	undo_btn.name = "UndoButton"
 	_corner(undo_btn, not left, true, 150)
-	end_btn = UI.button("END TURN", end_turn, 96)
+	end_btn = UI.button("END TURN", _end_pressed, 96)
 	MenuArt.diner_button(end_btn)
 	end_btn.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART   # the two-line burn warning at big text sizes
 	end_btn.grow_vertical = Control.GROW_DIRECTION_BEGIN
@@ -368,6 +368,7 @@ func _refresh_hud() -> void:
 				ch.hide()
 				ch.queue_free() # The explicit checklist owns this band, including after a restored run.
 	var a := k.action_here(sel, false)
+	_end_armed = false   # any other move or refresh disarms the burn confirm
 	end_btn.text = "END TURN"
 	var quits := cooks_quitting()
 	if not quits.is_empty():   # the worst news first: everyone who walks out if the turn ends now
@@ -723,6 +724,32 @@ func _draw_fx(f: Control) -> void:
 
 
 ## One minute of service passes.
+## Dec 1 (Blitzo build 145): one stray END TURN burned a pan with no warning that landed. On the first
+## two days a press while a pan will burn arms the button; the second press ends the turn. Code callers
+## (autoplay, the bot) call end_turn() directly and never see this.
+const END_CONFIRM_DAYS := 2
+var _end_armed := false
+
+func end_confirm_needed() -> bool:
+	if k == null or service_ended() or paused or over or between or k.service > END_CONFIRM_DAYS:
+		return false
+	for p in k.pans:
+		if not p.is_empty() and p.left <= 0 and p.sat >= k.burn_limit(p):
+			return true
+	return false
+
+
+func _end_pressed() -> void:
+	if end_confirm_needed() and not _end_armed:
+		_end_armed = true
+		end_btn.text = "BURNS! TAP\nAGAIN TO END"
+		fit_button_text(end_btn, Vector2(176, 96), 24)
+		_fx_text(end_btn.get_global_rect().get_center() - Vector2(0, 70), "PLATE IT FIRST?", UI.key("bad"), 24)
+		get_node("/root/Audio").sfx("bad")
+		return
+	end_turn()
+
+
 func end_turn() -> void:
 	_cancel_gesture()
 	if not (paused or over or between):
@@ -887,8 +914,11 @@ func _grade_sheet(g: String, parts: Dictionary, read: String, st: Dictionary) ->
 		st.tips, st.get("bonus", 0), g], 24)
 	tl.name = "TipsLine"
 	sheet_box.add_child(tl)
-	_points_head = "%d POINTS: out %d, speed %d, pans %d%s%s" % [parts.total, parts.out, parts.speed, parts.pans,
-		", walks %d" % parts.walks if parts.walks != 0 else "", ", critic %+d" % parts.critic if parts.critic != 0 else ""]
+	# Dec 1 (Blitzo build 145): "out 60, speed 22, pans 15" read as unexplained numbers. Each part now
+	# says what earned it, with its maximum (SPEED = clock left when served). Two lines; one at LARGE/HUGE so the sheet still fits (GRADE FIT).
+	_points_head = ("%d/100 POINTS: " if float(_settings.text_scale()) > 1.2 else "%d OF 100 POINTS\n") % parts.total \
+		+ "SERVED %d/60, SPEED %d/25, NO BURNS %d/15%s%s" % [parts.out, parts.speed, parts.pans,
+		", WALKOUTS %+d" % parts.walks if parts.walks != 0 else "", ", CRITIC %+d" % parts.critic if parts.critic != 0 else ""]
 	_points_read = read
 	var why := UI.label("", 18, UI.DIM)
 	why.name = "Points"
@@ -1334,6 +1364,7 @@ func tonight() -> void:
 	# Its own box, not sheet_box: a pause (back, focus-out) on top swaps sheet_box, and HEARD! must
 	# still close this card afterwards.
 	var box := UI.sheet(self)
+	(box.get_meta("sheet").get_child(0) as ColorRect).color = Color(0, 0, 0, 0.9)   # Dec 1 (Blitzo): the busy board showed through
 	MenuArt.diner_sheet(box)
 	twist_box = box
 	if is_finale(k.service):   # same rules as any service 6: the frame is what's new (finale rules wait for Duff)
@@ -1724,6 +1755,13 @@ func guide_target() -> String:
 	return "ACT" if k.crew[sel].at == st else Kitchen.STATIONS[st]
 
 
+## The guided Monday's key to the two numbers it uses, shown under its step banner, or "".
+func guide_legend() -> String:
+	if guide_cue().is_empty():
+		return ""
+	return "KEY\nBLUE NUMBER\nON A COOK =\nMOVES LEFT\n\n2T = 2 TURNS\nTO COOK"
+
+
 ## Text names the exact next tap even without color; size follows the accessibility setting.
 func guide_cue() -> String:
 	var order := guide_order()
@@ -1914,6 +1952,7 @@ func dish_at(i: int, p: Vector2) -> int:
 
 const DISH_ROW0 := 46.0   # first dish row's top inside a ticket card (its text baseline is 20 lower)
 const DISH_ROW := 35.0
+const WIDE_CARD := 300.0  # a rail card at least this wide (landscape/desktop) puts dish + state on one line
 
 
 # Make more room for large ticket type without moving the cooks into the thumb buttons.
@@ -1996,6 +2035,14 @@ func ticket_accessibility_layout(r: Rect2, t: Dictionary) -> Array:
 			# fit a 122 px card above 8 px. The title carries where it fires; the line under it, the prep.
 			title += " >" + Kitchen.station_of(it.dish)
 			sub = ("%s: %s" % [Kitchen.prep_name(it), Kitchen.STATIONS[int(it.needs)]]) if it.has("needs") else "%s READY" % Kitchen.PREP_FOR[it.dish][1]
+		if r.size.x >= WIDE_CARD:
+			# Dec 1 (Blitzo build 145): on landscape/desktop a card is ~400 wide but the two stacked lines
+			# stayed 15/13. Side by side, each line gets the whole row height, so the text can grow.
+			var dish_w := (r.size.x - 18) * 0.58
+			var row_h := dish_row_height() - 2
+			lines.append(ticket_text_line("dish", title, Rect2(r.position.x + 6, y, dish_w, row_h), 22, n))
+			lines.append(ticket_text_line("state", sub, Rect2(r.position.x + 12 + dish_w, y, r.size.x - 18 - dish_w, row_h), 19, n))
+			continue
 		var title_h := 18.0 + rail_extra() / 6.0
 		lines.append(ticket_text_line("dish", title, Rect2(r.position.x + 6, y, r.size.x - 12, title_h), 15, n))
 		lines.append(ticket_text_line("state", sub, Rect2(r.position.x + 6, y + title_h, r.size.x - 12, dish_row_height() - title_h), 13, n))
@@ -2369,6 +2416,17 @@ func tap(p: Vector2) -> void:
 		_too_far(i)
 
 
+## The picked cook's move at their own empty station, shown on it before any tap ("FIRE BELOW"), or "".
+## A station with a pan keeps its own UP!/PLATE NOW plate.
+func here_action_cue(i: int) -> String:
+	if k == null or service_ended() or sel < 0 or sel >= k.crew.size() or k.crew[sel].out or k.crew[sel].at != i:
+		return ""
+	if i < k.pans.size() and not k.pans[i].is_empty():
+		return ""
+	var a := k.action_here(sel, false)
+	return "" if a == "" or a == "RUSH" else "%s BELOW" % a
+
+
 ## A tap on the station the picked cook already stands at: never an action, never AP, but never silent.
 ## Build 130 (Blitzo): tapping a pan before it was up did nothing and said nothing.
 func _here_feedback(i: int) -> void:
@@ -2719,6 +2777,19 @@ func _draw_field(f: Control) -> void:
 	f.draw_string(font, Vector2(pad, y0 - 32), "OUT %d   WALKED %d/%d   TIPS $%d" % [k.served, mini(k.walked, lives_max), lives_max, k.tips],
 		HORIZONTAL_ALIGNMENT_LEFT, f.size.x - 20, UI.font_size(18), UI.key("bad") if k.walked >= lives_max - 1 else ink)
 	f.draw_string(font, Vector2(pad, y0 + 240 + rail_extra()), ("SWIPE %d–%d/%d" % [rail_off + 1, mini(rail_off + 4, k.tickets.size()), k.tickets.size()] if k.tickets.size() > 4 and not service_ended() else next_line(font, f.size.x - 20 - more_w)), HORIZONTAL_ALIGNMENT_LEFT, f.size.x - 20 - more_w, UI.font_size(18), ink)
+	# Dec 1 (Blitzo build 145): the guided Monday never said what the moves badge and "2T" mean. A KEY card
+	# takes the last rail slot while it's empty (Monday has at most three tickets up).
+	var legend := guide_legend()
+	if not legend.is_empty() and rail_tickets().size() < 4:
+		var kr := ticket_rect(3)
+		f.draw_rect(kr, Color(0, 0, 0, 0.8))
+		f.draw_rect(kr, UI.key("warn"), false, 2.0)
+		var rows := legend.split("\n")
+		var row_h := minf(30.0, (kr.size.y - 12) / rows.size())
+		for n in rows.size():
+			var lfs := fit_scaled_text(font, rows[n], Vector2(kr.size.x - 10, row_h), 18 if n == 0 else 15)
+			f.draw_string(font, Vector2(kr.position.x, kr.position.y + 6 + n * row_h + (row_h - font.get_height(lfs)) / 2.0 + font.get_ascent(lfs)),
+				rows[n], HORIZONTAL_ALIGNMENT_CENTER, kr.size.x, lfs, UI.key("warn") if n == 0 else ink)
 	# Explicit step and tap: a dark strip, scaled text and a separate target outline.
 	var cue := guide_cue()
 	if cue.is_empty():
@@ -2758,6 +2829,14 @@ func _draw_field(f: Control) -> void:
 		f.draw_rect(r, UI.ACCENT if here or guided else Color("4a5878"), false, 4.0 if guided else (3.0 if here else 2.0))
 		_draw_fit(f, ART_STATIONS[i], Rect2(r.position + Vector2(6, 40), r.size - Vector2(12, 46)))
 		f.draw_string(font, r.position + Vector2(0, 30), Kitchen.STATIONS[i] + (" x2" if i < Kitchen.PASS_IX and k.batch_at(i) == 2 else ""), HORIZONTAL_ALIGNMENT_CENTER, r.size.x, UI.font_size(14), ink)
+		var here_cue := here_action_cue(i)
+		if not here_cue.is_empty():
+			# Dec 1 (Blitzo build 145): a tap on the cook's own station did nothing until the hint showed
+			# after it. Say where the move is before the tap: on the station, in words.
+			var hb := Rect2(r.position.x + 4, r.end.y - 38, r.size.x - 8, 30)
+			f.draw_rect(hb, UI.ACCENT)
+			f.draw_string(font, hb.position + Vector2(0, 21), here_cue, HORIZONTAL_ALIGNMENT_CENTER, hb.size.x,
+				fit_scaled_text(font, here_cue, hb.size - Vector2(6, 4), 15), UI.BG)
 		if i < k.pans.size() and not k.pans[i].is_empty():
 			var p: Dictionary = k.pans[i]
 			var up: bool = p.left <= 0

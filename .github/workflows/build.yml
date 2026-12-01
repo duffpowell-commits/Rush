@@ -115,6 +115,15 @@ jobs:
             timeout 180 xvfb-run -a -s "-screen 0 1080x1920x24" godot --path . --rendering-driver opengl3 --resolution 360x640 --script tests/week_render.gd -- --$text --shots="$PWD/renders/week/$text" 2>&1 | tee "week-$text.log"
             grep -q '^WEEK RENDER PASS$' "week-$text.log"
           done
+      - name: Build 145 polish (Blitzo top 5, three sizes)
+        run: |
+          set -euo pipefail
+          for size in 360x640 390x780 960x540; do
+            export XDG_DATA_HOME=$(mktemp -d)
+            timeout 180 xvfb-run -a -s "-screen 0 1080x1920x24" godot --path . --rendering-driver opengl3 --resolution "$size" --script tests/build145_polish.gd -- --shots="$PWD/renders/build145-polish/$size" 2>&1 | tee "polish145-$size.log"
+            grep -q '^BUILD145 POLISH PASS$' "polish145-$size.log"
+            ! grep -qE '^FAIL|SCRIPT ERROR' "polish145-$size.log"
+          done
       - name: Dish-specific CROSS PREP pairings, forced service 4 (three sizes)
         run: |
           set -euo pipefail
