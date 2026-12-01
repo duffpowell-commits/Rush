@@ -69,6 +69,7 @@ var _lvl_box: VBoxContainer   # the LEVEL UP sheet while it's up
 var gone: Array = []         # cooks who walked out tonight: gone for the rest of the night (Duff's pick, Nov 26)
 var mode := "week"           # "week": Monday-Saturday, services 1-6; "endless": after Saturday, or a legacy night past it
 var week_grades: Array = []  # this week's grades, Monday first (a legacy save's earlier days aren't known)
+var week_walks: Array = []   # tables walked each day, Monday first (-1: a legacy day, not known)
 const DAYS := ["MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY"]
 const WEEK_LEN := 6          # Saturday is service 6: the finale. Same formulas as any service 6.
 var levelup := ""            # a cook waiting to pick a perk before the next service ("" = none)
@@ -124,6 +125,7 @@ func _ready() -> void:
 		gone = (d.get("gone", []) as Array).map(func(x): return str(x))
 		mode = "endless" if str(d.get("mode", "week")) == "endless" else "week"
 		week_grades = (d.get("week", []) as Array).map(func(x): return str(x))
+		week_walks = (d.get("week_walks", []) as Array).map(func(x): return int(x))
 	add_to_group("tunable")
 	get_node("/root/DebugMenu").apply_tune(self)
 	_new_service()
@@ -152,7 +154,7 @@ func _ready() -> void:
 func state() -> Dictionary:
 	var d := {"level": level, "score": _night_before, "cash": cash, "chef_pressure": chef_pressure, "perks": perks.duplicate(),
 		"cook_perks": cook_perks.duplicate(true), "cook_xp": cook_xp.duplicate(), "levelup": levelup, "gone": gone.duplicate(),
-		"mode": mode, "week": week_grades.duplicate()}
+		"mode": mode, "week": week_grades.duplicate(), "week_walks": week_walks.duplicate()}
 	if k != null and not between and not over and not k.done:
 		d["kitchen"] = k.to_dict()
 	return d
@@ -829,13 +831,21 @@ func _service_done() -> void:
 	if mode == "week" and k.service <= WEEK_LEN:
 		while week_grades.size() < k.service - 1:   # a legacy save's earlier days: played, grade not kept
 			week_grades.append("OK")
+		while week_walks.size() < k.service - 1:
+			week_walks.append(-1)
 		week_grades.append(g)
+		week_walks.append(k.walked)
 		if k.service == WEEK_LEN:   # Saturday served: the week is won, the night carries on as endless if wanted
 			week_won = true
 			mode = "endless"
-			if not get_node("/root/DebugMenu").god_mode:
-				_settings.set_value("weeks_won", int(_settings.get_value("weeks_won")) + 1)
-	checkpoint()
+	checkpoint()   # the run is saved as endless first: a kill before the stats below can't replay Saturday and count twice
+	if week_won and not get_node("/root/DebugMenu").god_mode:
+		_settings.set_value("weeks_won", int(_settings.get_value("weeks_won")) + 1)
+		var wg := week_grade(week_grades)
+		var best_w := str(_settings.get_value("best_week"))
+		if wg != "" and (best_w == "" or GRADE_POINTS.get(wg, 0.0) > GRADE_POINTS.get(best_w, 0.0)):
+			_settings.set_value("best_week", wg)
+		_settings.set_value("best_stars", maxi(int(_settings.get_value("best_stars")), week_stars(week_grades, week_walks)))
 	_grade_sheet(g, parts, read, {"service": k.service, "served": k.served, "total": k.total, "walked": k.walked, "tips": k.tips, "bonus": bonus})
 	_shop_opened = false
 	var shop := UI.button("", func(): open_shop())
@@ -901,19 +911,33 @@ func victory() -> void:
 	head.name = "VictoryHead"
 	box.add_child(head)
 	_stamp(head)
-	box.add_child(UI.label("Monday to Saturday, the line held.", 22))
+	if float(_settings.text_scale()) < 1.15:   # LARGE/HUGE text: the grade and stars say it; keep the buttons on a phone
+		box.add_child(UI.label("Monday to Saturday, the line held.", 22))
 	box.add_child(week_strip(WEEK_LEN + 1))
+	var wg := week_grade(week_grades)
+	var stars := week_stars(week_grades, week_walks)
+	var wl := UI.label("WEEK GRADE: %s" % (wg if wg != "" else "-"), 30, UI.key("good" if wg in ["A+", "A", "B"] else ("warn" if wg == "C" else "bad")) if wg != "" else UI.DIM)
+	wl.name = "WeekGrade"
+	box.add_child(wl)
+	box.add_child(star_row(stars))
+	var walked_all := week_walks.size() >= WEEK_LEN and week_walks.all(func(w): return int(w) == 0)
+	var how := UI.label("%s WEEK SERVED\n%s NO TABLE WALKED ALL WEEK\n%s WEEK GRADE A OR BETTER" % ["[X]", "[X]" if walked_all else "[ ]", "[X]" if wg in ["A+", "A"] else "[ ]"], 17, UI.DIM)
+	how.name = "StarRules"
+	var roomy := float(_settings.text_scale()) < 1.15   # LARGE/HUGE text: stars and grade stay, the small print goes
+	if roomy:
+		box.add_child(how)
 	var grades: Array = week_grades.filter(func(x): return x != "OK")
 	var best := ""
 	for gr in ["A+", "A", "B", "C", "D", "F"]:
 		if grades.has(gr):
 			best = gr
 			break
-	var tot := UI.label("%d tickets out  |  bank $%d%s" % [score, cash, ("  |  best day " + best) if best != "" else ""], 22, UI.key("good"))
+	var tot := UI.label(("%d tickets out  |  bank $%d%s" % [score, cash, ("  |  best day " + best) if best != "" else ""]) if float(_settings.text_scale()) < 1.15 else "%d OUT  |  $%d" % [score, cash], 22, UI.key("good"))
 	tot.name = "VictoryTotals"
 	tot.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	box.add_child(tot)
-	box.add_child(UI.label("WEEKS SERVED ON THIS PHONE: %d" % int(_settings.get_value("weeks_won")), 18, UI.DIM))
+	if roomy:
+		box.add_child(UI.label("WEEKS SERVED ON THIS PHONE: %d" % int(_settings.get_value("weeks_won")), 18, UI.DIM))
 	var keep := MenuArt.primary(UI.button("KEEP COOKING\nENDLESS SERVICE %d" % level, func(): UI.close_sheet(box), 96))
 	keep.name = "KeepCooking"
 	box.add_child(keep)
@@ -1211,6 +1235,57 @@ func service_title(n: int) -> String:
 	return "SAT FINALE" if n == WEEK_LEN else "%s %d/%d" % [day_name(n).substr(0, 3), n, WEEK_LEN]
 
 
+## Duff (Dec 1, "do d and c"): the week's grade and stars. Display only: nothing in a service changes.
+const GRADE_POINTS := {"A+": 4.3, "A": 4.0, "B": 3.0, "C": 2.0, "D": 1.0, "F": 0.0}
+
+
+## The six days averaged into one letter ("" if no day's grade is known, e.g. an old save's week).
+static func week_grade(grades: Array) -> String:
+	var known: Array = grades.filter(func(x): return GRADE_POINTS.has(x))
+	if known.is_empty():
+		return ""
+	var total := 0.0
+	for g in known:
+		total += float(GRADE_POINTS[g])
+	var avg := total / known.size()
+	for pair in [["A+", 4.15], ["A", 3.5], ["B", 2.5], ["C", 1.5], ["D", 0.5]]:
+		if avg >= pair[1]:
+			return pair[0]
+	return "F"
+
+
+## Stars for a won week: 1 for serving Saturday, +1 for no table walked all week (every day known),
+## +1 for a week grade of A or better.
+static func week_stars(grades: Array, walks: Array) -> int:
+	var stars := 1
+	if walks.size() >= WEEK_LEN and walks.all(func(w): return int(w) == 0):
+		stars += 1
+	if week_grade(grades) in ["A+", "A"]:
+		stars += 1
+	return stars
+
+
+## Three stars in a row, filled for earned, outlined for not: shape, not colour alone.
+func star_row(earned: int) -> Control:
+	var row := Control.new()
+	row.name = "Stars"
+	row.custom_minimum_size = Vector2(0, 64)
+	row.set_meta("earned", earned)
+	row.draw.connect(func():
+		var gold: Color = MenuArt.FLAME
+		for i in 3:
+			var c := Vector2(row.size.x / 2.0 + (i - 1) * 72.0, 32.0)
+			var pts := PackedVector2Array()
+			for j in 10:
+				var a := -PI / 2.0 + j * PI / 5.0
+				pts.append(c + Vector2(cos(a), sin(a)) * (28.0 if j % 2 == 0 else 12.0))
+			if i < earned:
+				row.draw_colored_polygon(pts, gold)
+			pts.append(pts[0])
+			row.draw_polyline(pts, gold if i < earned else UI.DIM, 3.0, true))
+	return row
+
+
 ## Six day chips, Monday first: a played day shows its grade (OK when a legacy save didn't keep it),
 ## today is framed, later days are dots. Shape and text, not colour alone.
 func week_strip(today: int) -> HBoxContainer:
@@ -1222,10 +1297,11 @@ func week_strip(today: int) -> HBoxContainer:
 		var n := i + 1
 		var played := n < today or (n == today and week_grades.size() >= n)
 		var g: String = (str(week_grades[i]) if i < week_grades.size() else "OK") if played else ("NOW" if n == today else "-")
-		var chip := UI.label("%s\n%s" % [DAYS[i].substr(0, 3), g], 15,
+		var chip := UI.label("%s\n%s" % [DAYS[i].substr(0, 3), g], 15 if float(_settings.text_scale()) < 1.15 else 12,
 			UI.key("good") if played else (UI.ACCENT if n == today else UI.DIM))
 		chip.name = "Day%d" % n
-		chip.custom_minimum_size = Vector2(52, 0)
+		chip.autowrap_mode = TextServer.AUTOWRAP_OFF   # "MON" never splits into "MO / N" at HUGE text
+		chip.custom_minimum_size = Vector2(48, 0)
 		var sb := StyleBoxFlat.new()
 		sb.bg_color = Color(0, 0, 0, 0.35)
 		sb.set_corner_radius_all(6)
@@ -3035,7 +3111,7 @@ func game_over() -> void:
 ## Replay the service that was lost: same night, same bank and upgrades, fresh tickets.
 func retry_service() -> void:
 	_save.write({"level": level, "score": _night_before, "cash": cash, "chef_pressure": chef_pressure, "perks": perks.duplicate(),
-		"cook_perks": cook_perks.duplicate(true), "cook_xp": cook_xp.duplicate(), "mode": mode, "week": week_grades.duplicate()})   # earned perks stay; a pending pick was for the service you beat; a walked-out cook comes back
+		"cook_perks": cook_perks.duplicate(true), "cook_xp": cook_xp.duplicate(), "mode": mode, "week": week_grades.duplicate(), "week_walks": week_walks.duplicate()})   # earned perks stay; a pending pick was for the service you beat; a walked-out cook comes back
 	get_node("/root/Loader").go("res://scenes/game.tscn")
 
 

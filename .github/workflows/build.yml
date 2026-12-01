@@ -110,8 +110,11 @@ jobs:
             ! grep -qE '^FAIL|SCRIPT ERROR' "polish-$size.log"
           done
           export XDG_DATA_HOME=$(mktemp -d)
-          timeout 180 xvfb-run -a -s "-screen 0 1080x1920x24" godot --path . --rendering-driver opengl3 --resolution 360x640 --script tests/week_render.gd -- --huge --shots="$PWD/renders/week/huge" 2>&1 | tee week-huge.log
-          grep -q '^WEEK RENDER PASS$' week-huge.log
+          for text in large huge; do
+            export XDG_DATA_HOME=$(mktemp -d)
+            timeout 180 xvfb-run -a -s "-screen 0 1080x1920x24" godot --path . --rendering-driver opengl3 --resolution 360x640 --script tests/week_render.gd -- --$text --shots="$PWD/renders/week/$text" 2>&1 | tee "week-$text.log"
+            grep -q '^WEEK RENDER PASS$' "week-$text.log"
+          done
       - name: Natural twist schedule unchanged since build 128
         run: |
           set -euo pipefail

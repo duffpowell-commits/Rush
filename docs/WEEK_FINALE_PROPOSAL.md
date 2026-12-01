@@ -1,4 +1,6 @@
-# Saturday finale: proposal (needs Duff's OK before any of it is built)
+# Saturday finale: proposal
+
+**Duff, Dec 1: "Do d and c like you suggested."** C (stars) and D (week grade) are built; A and B are still open.
 
 Blitzo (build 135: 8/10 overall, replayability 6.5/10): the endless loop has no goal, upgraded kitchens get comfortable, every run starts the same.
 
@@ -19,8 +21,7 @@ Matched runs: 40 seeds through real taps deal exactly the same as build 135. 18 
 | **C. Stars, not just survive** | The victory screen awards 1-3 stars (served, no walks, A or better). No rule change in service | A reason to replay a won week: the comfort problem becomes "get 3 stars" | Only presentation plus scoring display. Cheapest. |
 | **D. Week grade** | The week's six grades average into one letter on the victory screen and the title | A goal across the week. Rough days count. | None to balance; also presentation |
 
-**Recommendation:** C + D now, since neither touches difficulty; A or B after Duff plays the week. "Stacked twists" (two at once) stay off unless Duff says so.
+**Built (Dec 1):** D, the week grade (six days averaged: A+ 4.3, A 4, B 3, C 2, D 1, F 0; ≥4.15 A+, ≥3.5 A, ≥2.5 B, ≥1.5 C, ≥0.5 D), and C, stars on the victory card (★ week served, ★ no table walked all week, ★ week grade A or better). The title keeps the best week grade and most stars. Display only. **Still open:** A or B for Saturday's rule, after Duff plays the week. "Stacked twists" (two at once) stay off unless Duff says so.
 
 ## What I'd need from Duff
-1. C + D: yes / no.
-2. A, B or neither for Saturday's rule.
+A, B or neither for Saturday's rule.

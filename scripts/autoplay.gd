@@ -398,6 +398,11 @@ func _run() -> void:
 	_check(game.mode == "week" and sheet_head != null and sheet_head.text == "MONDAY DONE" and mon != null and mon.text.ends_with(game.k.grade())
 		and next_b != null and next_b.text == "NEXT: TUESDAY" and game.week_grades == [game.k.grade()],
 		"WEEK PASS (Monday served: '%s', strip '%s', next '%s')" % [sheet_head.text if sheet_head else "-", mon.text.replace("\n", " ") if mon else "-", next_b.text.replace("\n", " ") if next_b else "-"])
+	# Duff, Dec 1 ("do d and c"): the week's grade averages the six days; stars are week served, no walks, grade A+.
+	var G: GDScript = game.get_script()
+	_check(G.week_grade(["A", "A", "B", "A", "A+", "A"]) == "A" and G.week_stars(["A", "A", "B", "A", "A+", "A"], [0, 0, 0, 0, 0, 0]) == 3
+		and G.week_stars(["C", "C", "C", "C", "C", "C"], [0, 1, 0, 0, 0, 0]) == 1,
+		"STARS PASS (A week, no walks: 3 stars; a C week with a walk: 1)")
 	# Tips carry over: they're banked, the SHOP spends them, the upgrade shapes service 2 and is saved.
 	var tips1: int = game.k.tips
 	var bonus1: int = Kitchen.GRADE_BONUS.get(game.k.grade(), 10)

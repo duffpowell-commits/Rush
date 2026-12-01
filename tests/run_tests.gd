@@ -1658,8 +1658,24 @@ func test_saturday_win_goes_endless() -> void:
 	check(int(st.get_value("weeks_won")) == won_before + 1, "weeks served counted once")
 	check(g.find_child("Victory", true, false) != null and g.find_child("KeepCooking", true, false) != null and g.find_child("NextService", true, false) != null, "victory card over the grade sheet")
 	var saved: Dictionary = root.get_node("Save").read()
-	check(saved.get("mode", "") == "endless" and int(saved.get("level", 0)) == 7 and (saved.get("week", []) as Array).size() == 6, "saved as endless service 7 with the week's grades")
+	check(saved.get("mode", "") == "endless" and int(saved.get("level", 0)) == 7 and (saved.get("week", []) as Array).size() == 6 and (saved.get("week_walks", []) as Array).size() == 6, "saved as endless service 7 with the week's grades and walks")
+	check(g.find_child("WeekGrade", true, false) != null and g.find_child("Stars", true, false) != null, "victory shows the week grade and stars")
 	st.set_value("weeks_won", won_before)
 	root.get_node("Save").clear()
 	g.queue_free()
 	await process_frame
+
+
+
+## Duff, Dec 1 ("do d and c"): a won week's grade is its six days averaged; stars are 1 for the week,
+## +1 no table walked all week (every day known), +1 week grade A or better. Display only.
+func test_week_grade_and_stars() -> void:
+	var G = load("res://scripts/game.gd")
+	check(G.week_grade(["A+", "A+", "A+", "A+", "A+", "A+"]) == "A+" and G.week_grade(["A", "A", "A", "B", "A", "A+"]) == "A", "A weeks")
+	check(G.week_grade(["C", "C", "B", "C", "D", "C"]) == "C" and G.week_grade(["F", "F", "D", "F", "F", "F"]) == "F", "low weeks")
+	check(G.week_grade(["OK", "OK", "A", "B", "A", "A"]) == "A" and G.week_grade(["OK", "OK"]) == "", "unknown legacy days don't count")
+	check(G.week_stars(["A", "A", "A", "A", "A", "A"], [0, 0, 0, 0, 0, 0]) == 3, "clean A week: three stars")
+	check(G.week_stars(["A", "A", "A", "A", "A", "A"], [0, 0, 1, 0, 0, 0]) == 2, "one walk loses the walk star")
+	check(G.week_stars(["C", "B", "C", "C", "B", "C"], [0, 0, 0, 0, 0, 0]) == 2, "no walks, C week: two stars")
+	check(G.week_stars(["C", "D", "C", "C", "B", "C"], [1, 0, 0, 2, 0, 0]) == 1, "walks and a C week: one star")
+	check(G.week_stars(["A", "A", "A", "A", "A", "A"], [-1, -1, 0, 0, 0, 0]) == 2, "legacy unknown walks can't claim the walk star")

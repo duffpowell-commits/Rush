@@ -121,5 +121,6 @@ func _migrate(d: Dictionary) -> Dictionary:
 		# earlier days' grades weren't kept, so their chips read OK instead of a letter.
 		d["mode"] = "endless" if int(d.get("level", 1)) > 6 else "week"
 		d["week"] = []
+		d["week_walks"] = []
 		d["_version"] = 10
 	return d

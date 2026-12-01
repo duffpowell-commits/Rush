@@ -7,6 +7,7 @@ extends SceneTree
 var failures := 0
 var shots := ""
 var huge := false
+var text_index := 1
 var game: Control
 
 
@@ -15,12 +16,13 @@ func _initialize() -> void:
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--shots="):
 			shots = arg.trim_prefix("--shots=")
-		if arg == "--huge":
+		if arg == "--huge" or arg == "--large":
 			huge = true
+			text_index = 3 if arg == "--huge" else 2
 	var st: Node = root.get_node("Settings")
 	st.set_value("low_graphics", true)
 	if huge:
-		st.set_value("text_size", 2)
+		st.set_value("text_size", text_index)
 	var won0: int = int(st.get_value("weeks_won"))
 	root.get_node("Save").clear()
 	await load_game()
@@ -54,6 +56,12 @@ func _initialize() -> void:
 	await finish_service()
 	var vic: Node = game.find_child("Victory", true, false)
 	check(vic != null and game.mode == "endless" and game.level == 7 and int(st.get_value("weeks_won")) == won0 + 1, "Saturday served: victory, endless next, week counted")
+	var wg: Label = game.find_child("WeekGrade", true, false)
+	var stars: Node = game.find_child("Stars", true, false)
+	var rules: Label = game.find_child("StarRules", true, false)
+	check(wg != null and wg.text == "WEEK GRADE: " + game.week_grade(game.week_grades) and stars != null and int(stars.get_meta("earned")) == game.week_stars(game.week_grades, game.week_walks)
+		and (huge or (rules != null and rules.text.begins_with("[X] WEEK SERVED"))), "victory: week grade %s, %d star(s), rules listed" % [wg.text if wg else "-", int(stars.get_meta("earned")) if stars else -1])
+	check(str(st.get_value("best_week")) == game.week_grade(game.week_grades) or str(st.get_value("best_week")) != "", "best week recorded")
 	check_in_view(vic, "victory card")
 	await settle(30)
 	await shot("victory")
@@ -111,9 +119,11 @@ func _initialize() -> void:
 	await settle(20)
 	var cont: Button = title.find_child("Continue", true, false)
 	var wins: Label = title.find_child("WeeksWon", true, false)
-	check(cont != null and cont.text == "CONTINUE: FRIDAY 5/6" and wins != null, "title: CONTINUE: FRIDAY 5/6 and WEEKS SERVED")
+	check(cont != null and cont.text == "CONTINUE: FRIDAY 5/6" and wins != null and wins.text.contains("BEST WEEK") and wins.text.contains("STARS"), "title: CONTINUE: FRIDAY 5/6, WEEKS SERVED, best week + stars: " + (wins.text if wins else "-"))
 	await shot("title_friday")
 	st.set_value("weeks_won", won0)
+	st.set_value("best_week", "")
+	st.set_value("best_stars", 0)
 	st.set_value("text_size", 1)
 	root.get_node("Save").clear()
 	print("WEEK RENDER PASS" if failures == 0 else "WEEK RENDER FAIL %d" % failures)
