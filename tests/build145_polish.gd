@@ -76,6 +76,12 @@ func _initialize() -> void:
 			pan_ix = i
 			break
 	k.pans[pan_ix] = {"dish": "BURGER", "left": 0, "sat": 99, "by": 0, "tid": 901}
+	var pan2 := -1   # a second pan that burns too: both get the warning (Blitzo build 152)
+	for i in range(pan_ix + 1, mini(k.pans.size(), 4)):
+		if k.is_open(i):
+			pan2 = i
+			k.pans[i] = {"dish": "FRIES", "left": 0, "sat": 99, "by": 1, "tid": 901}
+			break
 	game._after_move()
 	var turn_before: int = k.turn
 	check(game.has_method("end_confirm_needed") and game.end_confirm_needed(), "burn pending on day 1 needs a confirm")
@@ -86,6 +92,8 @@ func _initialize() -> void:
 	var warn_fx: Array = game.fx.filter(func(e): return e.kind == "text" and e.text == "PLATE IT FIRST?")
 	check(not warn_fx.is_empty() and game.station_rect(pan_ix).grow(40).has_point(warn_fx[0].pos) and warn_fx[0].life >= 2.0,
 		"PLATE IT FIRST? sits on the burning pan and stays up (Blitzo build 151)")
+	check(pan2 >= 0 and warn_fx.size() == 2 and warn_fx.any(func(e): return game.station_rect(pan2).grow(40).has_point(e.pos)),
+		"both burning pans get PLATE IT FIRST? (%d warnings)" % warn_fx.size())
 	await shot("end_confirm")
 	game.end_btn.pressed.emit()
 	await settle()
@@ -180,6 +188,11 @@ func _initialize() -> void:
 	var i0: int = intro.i
 	intro.done()
 	intro.next()
+	var IntroScript = load("res://scripts/intro.gd")
+	check(IntroScript.fallback_action(6.0, true) == "wait" and IntroScript.fallback_action(12.0, true) == "wait",
+		"intro fallback waits while the title is still loading")
+	check(IntroScript.fallback_action(6.0, false) == "go", "intro fallback goes at once when the load failed / loader idle")
+	check(IntroScript.fallback_action(24.0, true) == "go", "intro fallback gives up waiting at the cap even if the load says IN_PROGRESS")
 	check(intro.has_method("done") and intro.get("leaving") == true and intro.i == i0 and intro.text.text.contains("KITCHEN"), "intro SKIP leaves at once and stops paging")
 	root.get_node("Loader")._path = ""   # stay on this test's scene
 	intro.queue_free()

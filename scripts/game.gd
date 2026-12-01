@@ -630,8 +630,8 @@ var fx: Array = []           # {kind, pos, t, life, col, text, size, vel}
 var shake_amt := 0.0
 
 
-func _fx_text(pos: Vector2, text: String, col: Color, size: int = 28) -> void:
-	fx.append({"kind": "text", "pos": pos, "t": 0.0, "life": 0.9, "col": col, "text": text, "size": size})
+func _fx_text(pos: Vector2, text: String, col: Color, size: int = 28, life: float = 0.9) -> void:
+	fx.append({"kind": "text", "pos": pos, "t": 0.0, "life": life, "col": col, "text": text, "size": size})
 	if feedback != null:
 		feedback.text = text
 		feedback.add_theme_color_override("font_color", UI.ink())
@@ -755,10 +755,8 @@ func _end_pressed() -> void:
 		for i in k.pans.size():
 			var bp: Dictionary = k.pans[i]
 			if not bp.is_empty() and bp.left <= 0 and bp.sat >= k.burn_limit(bp):
-				_fx_text(station_rect(i).get_center() - Vector2(0, 30), "PLATE IT FIRST?", UI.key("bad"), 30)
-				fx.back().life = 2.5
-				_fx_ring(station_rect(i).get_center(), UI.key("bad"), 70.0)
-				break
+				_fx_text(station_rect(i).get_center() - Vector2(0, 30), "PLATE IT FIRST?", UI.key("bad"), 30, 2.5)
+				_fx_ring(station_rect(i).get_center(), UI.key("bad"), 70.0)   # every pan that burns, not just the first (build 152)
 		get_node("/root/Audio").sfx("bad")
 		return
 	end_turn()
