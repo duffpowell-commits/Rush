@@ -298,9 +298,12 @@ jobs:
           "${BT}apksigner" verify --print-certs build/android/$REL | tee release-certs.txt
           "${BT}apksigner" verify --print-certs build/android/$APK > debug-certs.txt
           diff <(grep "certificate SHA-256" debug-certs.txt) <(grep "certificate SHA-256" release-certs.txt)   # same key: installs over the dev APK and back
-          "${BT}aapt" dump badging build/android/$APK | grep -q "application-debuggable"        # dev APK: debug build
-          ! "${BT}aapt" dump badging build/android/$REL | grep -q "application-debuggable"      # itch APK: release build
-          "${BT}aapt" dump badging build/android/$REL | grep -q "versionCode='${{ github.run_number }}'"
+          # Badging to files first: no SIGPIPE under pipefail, and explicit if/exit (a "! cmd" line never fails under set -e).
+          "${BT}aapt" dump badging build/android/$APK > badging-dev.txt
+          "${BT}aapt" dump badging build/android/$REL > badging-release.txt
+          if ! grep -q "application-debuggable" badging-dev.txt; then echo "dev APK is not a debug build"; exit 1; fi
+          if grep -q "application-debuggable" badging-release.txt; then echo "release APK is debuggable"; exit 1; fi
+          if ! grep -q "versionCode='${{ github.run_number }}'" badging-release.txt; then echo "release APK versionCode not stamped"; exit 1; fi
           sha256sum build/android/$REL | tee -a apk-sha256.txt
           echo "RELEASE APK PASS: same keystone, not debuggable"
       - uses: actions/upload-artifact@v4

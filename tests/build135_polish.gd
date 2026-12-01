@@ -56,6 +56,7 @@ func _initialize() -> void:
 				else:
 					smallest = mini(smallest, int(line.size))
 				check(font.get_string_size(line.text, HORIZONTAL_ALIGNMENT_LEFT, -1, line.size).x <= line.box.size.x, "ticket line fits: " + str(line.text))
+	check(prep_seen, "a prep line was on the board (the 10 px floor checked something)")
 	check(smallest >= 11 and smallest_prep >= 10, "ticket station lines at least 11 px, prep lines 10 (smallest %d / %d)" % [smallest, smallest_prep])
 	# 2. Walk chips: the reason line is never under 10 px and names the perk or the cap.
 	var reasons: Array = []

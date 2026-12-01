@@ -1781,6 +1781,6 @@ func test_legacy_prepped_cake_is_plain() -> void:
 	g.k.tickets = [{"id": 812, "table": 4, "time": 7, "t0": 8, "big": false, "items": [{"dish": "CAKE", "state": "wait", "prepped": true}]}]
 	var lines: Array = g.ticket_accessibility_layout(g.ticket_rect(0), g.k.tickets[0])
 	var rows: Array = lines.filter(func(l): return l.kind in ["dish", "state"]).map(func(l): return l.text)
-	check(rows.size() == 2 and rows[0] == "CAKE 2T" and rows[1] in ["at COLD", "COLD"] and g.cross_prep_cue() == "", "a stray prepped cake draws as a plain cake, no hint: " + str(rows))
+	check(rows.size() == 2 and rows[0] == "CAKE 2T" and rows[1] == "COLD" and g.cross_prep_cue() == "", "a stray prepped cake draws as a plain cake, no hint: " + str(rows))
 	g.queue_free()
 	await process_frame
