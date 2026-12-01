@@ -12,13 +12,14 @@
 - Evidence: 40 matched real-tap nights identical to build 135 (18 win the week, all 18 KEEP COOKING, 17 reach S8; `docs/benchmarks/build135-campaign.txt`, CI diffs it). `tests/week_render.gd` (3 sizes + HUGE): Monday to victory to endless 7, Thursday loss clears save, v9 endless and v9 mid-service resume, title CONTINUE. `tests/build135_polish.gd` (3 sizes). Rules 72/72; AUTOPLAY PASS with WEEK PASS. [Renders](renders/build135-campaign/).
 - Dec 1 (Duff: "Do d and c"): week grade (six days averaged) and 1-3 stars on the victory card (served / no walks / A or better), best week + stars on the title. `week_grade`, `week_stars`, `star_row`; `week_walks` in save v10. STARS PASS in autoplay; LARGE and HUGE victory fit on 360x640.
 - Waiting on Duff: Saturday rule A or B ([proposal](WEEK_FINALE_PROPOSAL.md)); replayability ideas ([doc](REPLAYABILITY.md)). Then Duff/Vig verify the candidate on a phone. No merge or publish.
+
 # Dec 1 — Dish-specific CROSS PREP (draft, from PR #58)
 
 - Base: PR #58 head `723ba9a` (FORCE TWIST pin), itself on build 135 `5ff0d25`. Branch `preview/cross-prep-pairings`. The Mon-Sat branch (PR #59) is untouched; a trial merge conflicts in 5 small spots, all resolvable by keeping both sides. The merged tree passes 77 rule tests, the week test and the pairing test. Two follow-ups for the integration: a combined campaign baseline, and the campaign polish test's 11 px ticket floor versus the 10 px "GARLIC BUTTER: COLD".
 - Pairings: `Kitchen.PREP_FOR`, `prep_station`, `prep_name`. Cake exempt and skips its prep turn (Duff's pick: keeps difficulty; ~13% fewer prep dishes). `_ticket_from` moves legacy saved prep to the new pairing on load.
 - Words: `game.prep_words()` = "PREP BLUE CHEESE AT COLD"; card title "BURGER 2T >GRILL" over "BLUE CHEESE: COLD"; hint "T8 BURGER: PREP BLUE CHEESE AT COLD, THEN FIRE AT GRILL"; button "PREP … AT COLD / T8 BURGER > GRILL"; after PREP "… READY, NOW FIRE AT GRILL".
 - Tests: rules 74 (pairings, cake-skip rule, legacy saves incl. an already-prepped cake); `tests/cross_prep_pairings.gd` at 3 sizes + HUGE (every pairing card at 10 px or more, button/hint, six forced S4s played by taps, all complete); autoplay PAIRING PASS; `tools/web_devmenu_check.py` (release: no menu; debug: FORCE TWIST → CROSS PREP). [Balance](benchmarks/cross-prep-pairings.md), [renders](renders/cross-prep-pairings/).
-- Open for Duff: the Android APK is a debug export, so it has the DEV MENU (and is pushed to itch on main). No merge or publish.
+- Android APK: the dev APK is a debug export with the DEV MENU; the combined candidate adds a release APK for itch (see the top entry). No merge or publish.
 
 # Nov 30 — Dev menu force-twist (draft, stacked on PR #57)
 
