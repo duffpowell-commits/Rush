@@ -7,7 +7,8 @@
 - 4 END TURN on days 1-2 with a pan that burns: first press arms ("BURNS! TAP AGAIN TO END" + "PLATE IT FIRST?"), second ends (`_end_pressed`, `END_CONFIRM_DAYS`). Any other move disarms. `end_turn()` from code (bot/autoplay) is never held.
 - 5 Grade sheet: "97 OF 100 POINTS / SERVED 60/60, SPEED 22/25, NO BURNS 15/15" (+ walkouts/critic). TONIGHT card backdrop 0.9 (was 0.7).
 - Also: CROSS PREP's TONIGHT text is 20 at HUGE (was 24). On main a Saturday CROSS PREP roll at HUGE put HEARD! 2-4 px off a 360x640 screen; CI's week_render hit it at random (run 148). `tests/build145_polish.gd` now checks every twist's Saturday card at HUGE.
-- Not done: the shop panel's small height shift after a purchase (Blitzo minor #6).
+- Blitzo build 149 (8/10, all five build-145 fixes confirmed in play) top 5, done: the action button snaps back to its fitted height (`_snap_height`; it stayed 156 after a wrapped label and covered Dev's STRESS plate); the armed burn confirm keeps a QUIT/TAKES 5 warning; the confirm is week-only (`in_week()`); points past 100 say "= 108, MAX 100" ("(MAX)" on the header at LARGE/HUGE, GRADE FIT); the shop bank line holds three lines so a buy doesn't jump the panel; intro SKIP leaves at once ("TO THE KITCHEN...", `leaving`). All seven new checks in `tests/build145_polish.gd` failed on `bb13816`.
+- Not looked at: Blitzo's unconfirmed "tap on FRY with Mo picked sent Dev" (couldn't reproduce from his note), and the confirm staying armed after a failed drag (harmless).
 - Evidence: `tests/build145_polish.gd` (seen failing on main: 11 FAILs; passes at 360x640, 390x780, 960x540; in CI). [Renders](renders/build145-polish/).
 - Waiting on: Blitzo's exact-build review on the PR, then Duff. No merge or publish.
 

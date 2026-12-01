@@ -78,7 +78,12 @@ func _show() -> void:
 	get_node("/root/Subs").clear()
 
 
+var leaving := false   # SKIP or the last card: the title is loading, so taps no longer page cards
+
+
 func next() -> void:
+	if leaving:
+		return
 	i += 1
 	if i >= CARDS.size():
 		done()
@@ -87,6 +92,13 @@ func next() -> void:
 
 
 func done() -> void:
+	# Blitzo build 149: on the web the title takes a moment to load, so SKIP looked like it only paged one
+	# card. Say it's going, and stop paging.
+	if leaving:
+		return
+	leaving = true
+	text.text = "TO THE KITCHEN..."
+	stamp.text = ""
 	get_node("/root/Settings").set_value("intro_seen", true)
 	get_node("/root/Loader").go("res://scenes/title.tscn")
 

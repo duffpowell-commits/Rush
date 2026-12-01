@@ -731,7 +731,7 @@ const END_CONFIRM_DAYS := 2
 var _end_armed := false
 
 func end_confirm_needed() -> bool:
-	if k == null or service_ended() or paused or over or between or k.service > END_CONFIRM_DAYS:
+	if k == null or service_ended() or paused or over or between or not in_week() or k.service > END_CONFIRM_DAYS:   # Mon/Tue of a week only (Blitzo build 149: not endless/legacy)
 		return false
 	for p in k.pans:
 		if not p.is_empty() and p.left <= 0 and p.sat >= k.burn_limit(p):
@@ -742,7 +742,11 @@ func end_confirm_needed() -> bool:
 func _end_pressed() -> void:
 	if end_confirm_needed() and not _end_armed:
 		_end_armed = true
-		end_btn.text = "BURNS! TAP\nAGAIN TO END"
+		# Blitzo build 149: a quit or TAKES 5 warning outranks the burn on this button; keep it in view
+		# (the burn itself stays on the "! BURNS NEXT TURN" banner).
+		var warn: PackedStringArray = end_btn.text.split("\n")
+		var other := warn[1] if warn.size() > 1 and (warn[1].contains("QUIT") or warn[1].contains("TAKES")) else ""
+		end_btn.text = ("TAP AGAIN TO END\n" + other) if other != "" else "BURNS! TAP\nAGAIN TO END"
 		fit_button_text(end_btn, Vector2(176, 96), 24)
 		_fx_text(end_btn.get_global_rect().get_center() - Vector2(0, 70), "PLATE IT FIRST?", UI.key("bad"), 24)
 		get_node("/root/Audio").sfx("bad")
@@ -919,6 +923,12 @@ func _grade_sheet(g: String, parts: Dictionary, read: String, st: Dictionary) ->
 	_points_head = ("%d/100 POINTS: " if float(_settings.text_scale()) > 1.2 else "%d OF 100 POINTS\n") % parts.total \
 		+ "SERVED %d/60, SPEED %d/25, NO BURNS %d/15%s%s" % [parts.out, parts.speed, parts.pans,
 		", WALKOUTS %+d" % parts.walks if parts.walks != 0 else "", ", CRITIC %+d" % parts.critic if parts.critic != 0 else ""]
+	var raw: int = parts.out + parts.speed + parts.pans + parts.walks + parts.critic
+	if raw != parts.total:   # Blitzo build 149: a critic +8 on a full service summed past the 100 the header said
+		if float(_settings.text_scale()) > 1.2:   # big text: a word on the header, no extra line (GRADE FIT)
+			_points_head = _points_head.replace(" POINTS: ", " POINTS (%s): " % ("MAX" if raw > parts.total else "MIN"))
+		else:
+			_points_head += " = %d, %s %d" % [raw, "MAX" if raw > parts.total else "MIN", parts.total]
 	_points_read = read
 	var why := UI.label("", 18, UI.DIM)
 	why.name = "Points"
@@ -1043,6 +1053,9 @@ func open_shop(welcome := false, bought := "", paid := 0) -> void:
 		bank.text += "\nNext: %d tickets, %d cook%s. THIRD COOK helps." % [tickets_for(level), left, "" if left == 1 else "s"]
 	bank.name = "Bank"
 	bank.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	# Blitzo build 145/149: the panel jumped when the bank line turned into the 2-line BOUGHT stamp. Hold three
+	# lines (plus the stamp's border) either way.
+	bank.custom_minimum_size.y = bank.get_theme_font("font").get_height(UI.font_size(20)) * 3 + 8
 	if bought != "" and Upgrades.ALL.has(bought):   # build 135: say what the money bought, in the line you read first
 		bank.text = "BOUGHT: %s  -$%d\nBank: $%d" % [Upgrades.ALL[bought].name, paid, cash]
 		bank.add_theme_color_override("font_color", UI.key("good"))
@@ -2008,6 +2021,19 @@ func fit_button_text(b: Button, bounds: Vector2, base: int) -> void:
 	while size > 8 and not button_text_fits(font, b.text, room, size):
 		size -= 1
 	b.add_theme_font_size_override("font_size", size)
+	if b.grow_vertical == Control.GROW_DIRECTION_BEGIN and b.anchor_top == b.anchor_bottom:
+		# Dec 1 (Blitzo build 149): a wrapped label grew the button (to 156) and it never shrank back once the
+		# font fit, so the action button covered the cook's STRESS plate. Snap it back to its fitted height.
+		_snap_height.call_deferred(b, bounds.y)   # deferred: the min-size cache updates after this frame
+
+
+func _snap_height(b: Button, h: float) -> void:
+	if not is_instance_valid(b):
+		return
+	var want := maxf(h, b.get_combined_minimum_size().y)
+	if absf(b.size.y - want) > 0.5:
+		b.offset_top = b.offset_bottom - want - 1.0   # a changed value so the size is recomputed with the new min
+		b.offset_top = b.offset_bottom - want
 
 
 func fit_rush_text() -> void:

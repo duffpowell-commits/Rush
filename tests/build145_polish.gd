@@ -111,6 +111,71 @@ func _initialize() -> void:
 	else:
 		check(false, "TONIGHT card opened")
 
+	# 8. Build 149 (Blitzo): the action button keeps its fitted height after a two-line label, so it never
+	# covers the cook's STRESS plate.
+	if is_instance_valid(game.twist_box):
+		game.UI.close_sheet(game.twist_box)
+		game.twist_box = null
+	game.between = false
+	game.act_btn.text = "DEV: STEAK IN 2\nPLATE WHEN UP"
+	game.fit_button_text(game.act_btn, Vector2(176, 96), 24)
+	await settle()
+	check(game.act_btn.size.y <= 97.0, "action button back to its fitted height (%.0f)" % game.act_btn.size.y)
+	var fo: Vector2 = game.field.get_global_rect().position
+	for c in game.k.crew.size():
+		var cp: Vector2 = game.cook_visual_pos(c) + fo
+		var plate := Rect2(cp.x - 50, cp.y + game.COOK_R + 44, 100, 22)
+		check(not plate.intersects(game.act_btn.get_global_rect()), "cook %d STRESS plate clear of the action button" % c)
+	# The burn confirm keeps a quit warning; and it is week Mon/Tue only (not endless).
+	var kk = game.k
+	for i in kk.pans.size():
+		if kk.is_open(i) and i < 4:
+			kk.pans[i] = {"dish": "BURGER", "left": 0, "sat": 99, "by": 0, "tid": 901}
+			break
+	game._after_move()
+	game.end_btn.text = "END TURN\nMO QUITS"
+	game._end_pressed()
+	check(game.end_btn.text.contains("AGAIN") and game.end_btn.text.contains("MO QUITS"), "armed confirm keeps the quit warning: " + game.end_btn.text.replace("\n", " / "))
+	game._after_move()
+	var was_mode: String = game.mode
+	game.mode = "endless"
+	check(not game.end_confirm_needed(), "no burn confirm outside the week")
+	game.mode = was_mode
+	# Points that pass 100 say so.
+	game._grade_sheet("A+", {"total": 100, "out": 60, "speed": 25, "pans": 15, "walks": 0, "critic": 8}, "", {"service": 2, "served": 4, "total": 4, "walked": 0, "tips": 40, "bonus": 30})
+	game._refresh_points()
+	await settle()
+	var pts2: Label = game.find_child("Points", true, false)
+	check(pts2 != null and pts2.text.contains("= 108, MAX 100"), "points line shows the cap: " + (pts2.text.replace("\n", " / ") if pts2 != null else "none"))
+	game.UI.close_sheet(game.sheet_box)
+	await settle()
+	# Shop: the bank line holds its height when it turns into the BOUGHT stamp.
+	game.cash = 999
+	game.open_shop()
+	await settle()
+	var bank: Label = game.find_child("Bank", true, false)
+	var h0: float = bank.size.y
+	game.UI.close_sheet(bank.get_parent())
+	await settle()
+	game.open_shop(false, "lamps", 40)
+	await settle()
+	var bank2: Label = game.find_child("Bank", true, false)
+	check(absf(bank2.size.y - h0) < 0.5, "shop bank line same height before/after a buy (%.0f / %.0f)" % [h0, bank2.size.y])
+	await shot("shop_bought")
+	game.UI.close_sheet(bank2.get_parent())
+	await settle()
+	# Intro: SKIP stops paging at once.
+	var intro: Control = load("res://scenes/intro.tscn").instantiate()
+	root.add_child(intro)
+	await settle()
+	var i0: int = intro.i
+	intro.done()
+	intro.next()
+	check(intro.has_method("done") and intro.get("leaving") == true and intro.i == i0 and intro.text.text.contains("KITCHEN"), "intro SKIP leaves at once and stops paging")
+	root.get_node("Loader")._path = ""   # stay on this test's scene
+	intro.queue_free()
+	await settle()
+
 	# 7. Every twist's TONIGHT card fits at HUGE text (CI's week_render only saw the one Saturday rolled:
 	# CROSS PREP put HEARD! 2-4 px off a 360x640 screen).
 	root.get_node("Settings").set_value("text_size", 3)   # HUGE applies on load: rebuild the scene
