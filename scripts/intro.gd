@@ -101,6 +101,13 @@ func done() -> void:
 	stamp.text = ""
 	get_node("/root/Settings").set_value("intro_seen", true)
 	get_node("/root/Loader").go("res://scenes/title.tscn")
+	# Blitzo build 150: if the threaded load ever stalls, don't trap the player on a locked card.
+	var t := Timer.new()   # a child timer: freed with the intro, so it never fires after we've left
+	t.one_shot = true
+	t.wait_time = 6.0
+	t.timeout.connect(func(): get_tree().change_scene_to_file("res://scenes/title.tscn"))
+	add_child(t)
+	t.start()
 
 
 func _notification(what: int) -> void:

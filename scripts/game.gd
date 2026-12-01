@@ -744,9 +744,11 @@ func _end_pressed() -> void:
 		_end_armed = true
 		# Blitzo build 149: a quit or TAKES 5 warning outranks the burn on this button; keep it in view
 		# (the burn itself stays on the "! BURNS NEXT TURN" banner).
-		var warn: PackedStringArray = end_btn.text.split("\n")
-		var other := warn[1] if warn.size() > 1 and (warn[1].contains("QUIT") or warn[1].contains("TAKES")) else ""
-		end_btn.text = ("TAP AGAIN TO END\n" + other) if other != "" else "BURNS! TAP\nAGAIN TO END"
+		var quits := cooks_quitting()
+		var brk := cooks_breaking()
+		var other := ("%s QUIT%s" % [" + ".join(quits), "S" if quits.size() == 1 else ""]) if not quits.is_empty() \
+			else ("%s TAKES 5" % brk[0] if not brk.is_empty() else "")
+		end_btn.text = ("BURNS! TAP AGAIN\n" + other) if other != "" else "BURNS! TAP\nAGAIN TO END"
 		fit_button_text(end_btn, Vector2(176, 96), 24)
 		_fx_text(end_btn.get_global_rect().get_center() - Vector2(0, 70), "PLATE IT FIRST?", UI.key("bad"), 24)
 		get_node("/root/Audio").sfx("bad")
@@ -1055,7 +1057,7 @@ func open_shop(welcome := false, bought := "", paid := 0) -> void:
 	bank.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	# Blitzo build 145/149: the panel jumped when the bank line turned into the 2-line BOUGHT stamp. Hold three
 	# lines (plus the stamp's border) either way.
-	bank.custom_minimum_size.y = bank.get_theme_font("font").get_height(UI.font_size(20)) * 3 + 8
+	bank.custom_minimum_size.y = _bank_height(bank)
 	if bought != "" and Upgrades.ALL.has(bought):   # build 135: say what the money bought, in the line you read first
 		bank.text = "BOUGHT: %s  -$%d\nBank: $%d" % [Upgrades.ALL[bought].name, paid, cash]
 		bank.add_theme_color_override("font_color", UI.key("good"))
@@ -1115,6 +1117,24 @@ func open_shop(welcome := false, bought := "", paid := 0) -> void:
 		if id == bought:   # the row that just turned OWNED stays in view
 			scroll.ensure_control_visible.call_deferred(b)
 	box.add_child(UI.button("DONE", func(): UI.close_sheet(box)))
+
+
+## The shop's bank line height: the taller of the plain bank text and a BOUGHT stamp, wrapped at the sheet's
+## width at the current text size, so a buy never makes the panel jump (Blitzo builds 145-150, LARGE/HUGE too).
+func _bank_height(bank: Label) -> float:
+	var font: Font = bank.get_theme_font("font")
+	var fs := UI.font_size(20)
+	var plain := "Bank: $%d. Upgrades do not add tables." % cash
+	if level < 4:
+		plain += "\nCast iron S3; advanced kit S4." if level < 3 else "\nEntree tray, burners & safety net S4."
+	if not perks.has("temp"):
+		plain += "\nNext: %d tickets, %d cooks. THIRD COOK helps." % [tickets_for(level), 2]
+	var stamp := "BOUGHT: ENTREE TRAY  -$999\nBank: $9999"
+	var width := 500.0 - 40.0
+	var h := 0.0
+	for t in [plain, stamp, bank.text]:
+		h = maxf(h, font.get_multiline_string_size(t, HORIZONTAL_ALIGNMENT_CENTER, width, fs).y)
+	return h + 12.0
 
 
 func buy(id: String, box: VBoxContainer) -> void:
@@ -2021,7 +2041,7 @@ func fit_button_text(b: Button, bounds: Vector2, base: int) -> void:
 	while size > 8 and not button_text_fits(font, b.text, room, size):
 		size -= 1
 	b.add_theme_font_size_override("font_size", size)
-	if b.grow_vertical == Control.GROW_DIRECTION_BEGIN and b.anchor_top == b.anchor_bottom:
+	if b == act_btn or b == end_btn:   # the two corner buttons fitted to 176x96 (Blitzo build 150: keep the scope narrow)
 		# Dec 1 (Blitzo build 149): a wrapped label grew the button (to 156) and it never shrank back once the
 		# font fit, so the action button covered the cook's STRESS plate. Snap it back to its fitted height.
 		_snap_height.call_deferred(b, bounds.y)   # deferred: the min-size cache updates after this frame
@@ -2263,6 +2283,8 @@ func _end_gesture(id: int, p: Vector2) -> void:
 				_sync_guide_actor(false)
 				_undo = before
 				_after_move()
+				return
+		_after_move()   # a drag that didn't move anyone still clears an armed END TURN confirm (Blitzo build 150)
 	elif short_tap:
 		if c >= 0 and not k.crew[c].out:
 			_select_cook(c)

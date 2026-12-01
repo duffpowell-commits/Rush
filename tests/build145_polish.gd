@@ -133,9 +133,15 @@ func _initialize() -> void:
 			kk.pans[i] = {"dish": "BURGER", "left": 0, "sat": 99, "by": 0, "tid": 901}
 			break
 	game._after_move()
-	game.end_btn.text = "END TURN\nMO QUITS"
+	var mo: int = 1
+	kk.crew[mo].stress = kk.stress_cap   # worked this turn at the cap: END TURN walks MO out
+	kk.crew[mo].acted = true
+	var quits: Array = game.cooks_quitting() + game.cooks_breaking()
 	game._end_pressed()
-	check(game.end_btn.text.contains("AGAIN") and game.end_btn.text.contains("MO QUITS"), "armed confirm keeps the quit warning: " + game.end_btn.text.replace("\n", " / "))
+	check(not quits.is_empty() and game.end_btn.text.contains("BURNS") and game.end_btn.text.contains("AGAIN") and (game.end_btn.text.contains("QUIT") or game.end_btn.text.contains("TAKES 5")),
+		"armed confirm keeps BURNS and the quit warning (%s): %s" % [quits, game.end_btn.text.replace("\n", " / ")])
+	kk.crew[mo].stress = 0
+	kk.crew[mo].acted = false
 	game._after_move()
 	var was_mode: String = game.mode
 	game.mode = "endless"
@@ -178,30 +184,60 @@ func _initialize() -> void:
 
 	# 7. Every twist's TONIGHT card fits at HUGE text (CI's week_render only saw the one Saturday rolled:
 	# CROSS PREP put HEARD! 2-4 px off a 360x640 screen).
-	root.get_node("Settings").set_value("text_size", 3)   # HUGE applies on load: rebuild the scene
-	game.queue_free()
-	await settle()
-	root.get_node("Save").clear()
-	game = load("res://scenes/game.tscn").instantiate()
-	root.add_child(game)
-	current_scene = game
-	await settle()
-	var view := Rect2(Vector2.ZERO, root.get_visible_rect().size).grow(1.0)
-	for ev in [""] + preload("res://scripts/kitchen.gd").EVENTS.keys():
+	# LARGE (2) and HUGE (3) apply on load: rebuild the scene for each. Shop and (MAX) header at both
+	# (Blitzo build 150), every twist's Saturday card at HUGE.
+	for ts in [2, 3]:
+		root.get_node("Settings").set_value("text_size", ts)
+		game.queue_free()
+		await settle()
+		root.get_node("Save").clear()
+		game = load("res://scenes/game.tscn").instantiate()
+		root.add_child(game)
+		current_scene = game
+		await settle()
 		if is_instance_valid(game.twist_box):
 			game.UI.close_sheet(game.twist_box)
 			game.twist_box = null
+		var tname: String = "LARGE" if ts == 2 else "HUGE"
+		game.cash = 999
+		game.open_shop()
 		await settle()
-		game.level = 6   # Saturday: the finale card is the tallest
-		game.k.service = 6
-		game.k.event = ev
-		game.tonight()
+		var b0: Label = game.find_child("Bank", true, false)
+		var hb0: float = b0.size.y
+		game.UI.close_sheet(b0.get_parent())
 		await settle()
-		var off: Array[String] = []
-		for c in game.twist_box.find_children("*", "Control", true, false):
-			if (c is Button or c is Label) and c.is_visible_in_tree() and not view.encloses(c.get_global_rect()):
-				off.append("%s %s" % [c.name, c.get_global_rect()])
-		check(off.is_empty(), "HUGE Saturday card fits: %s %s" % [ev, off])
+		game.open_shop(false, "lamps", 40)
+		await settle()
+		var b1: Label = game.find_child("Bank", true, false)
+		check(absf(b1.size.y - hb0) < 0.5, "%s shop bank line same height before/after a buy (%.0f / %.0f)" % [tname, hb0, b1.size.y])
+		game.UI.close_sheet(b1.get_parent())
+		await settle()
+		game._grade_sheet("A+", {"total": 100, "out": 60, "speed": 25, "pans": 15, "walks": 0, "critic": 8}, "", {"service": 2, "served": 4, "total": 4, "walked": 0, "tips": 40, "bonus": 30})
+		game._refresh_points()
+		await settle()
+		var p3: Label = game.find_child("Points", true, false)
+		check(p3 != null and (p3.text.contains("100/100 POINTS (MAX)") if ts == 3 else (p3.text.contains("(MAX)") or p3.text.contains("= 108, MAX 100"))), "%s points line says MAX: %s" % [tname, p3.text.replace("\n", " / ") if p3 != null else "none"])
+		game.UI.close_sheet(game.sheet_box)
+		game.between = false
+		await settle()
+		if ts == 2:
+			continue
+		var view := Rect2(Vector2.ZERO, root.get_visible_rect().size).grow(1.0)
+		for ev in [""] + preload("res://scripts/kitchen.gd").EVENTS.keys():
+			if is_instance_valid(game.twist_box):
+				game.UI.close_sheet(game.twist_box)
+				game.twist_box = null
+			await settle()
+			game.level = 6   # Saturday: the finale card is the tallest
+			game.k.service = 6
+			game.k.event = ev
+			game.tonight()
+			await settle()
+			var off: Array[String] = []
+			for c in game.twist_box.find_children("*", "Control", true, false):
+				if (c is Button or c is Label) and c.is_visible_in_tree() and not view.encloses(c.get_global_rect()):
+					off.append("%s %s" % [c.name, c.get_global_rect()])
+			check(off.is_empty(), "HUGE Saturday card fits: %s %s" % [ev, off])
 	root.get_node("Settings").set_value("text_size", 1)
 
 	print("BUILD145 POLISH PASS" if failures == 0 else "BUILD145 POLISH FAIL")
