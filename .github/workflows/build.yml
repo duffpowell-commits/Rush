@@ -96,6 +96,22 @@ jobs:
             grep -q '^BUILD130 FOLLOWUP PASS$' "followup130-$size.log"
             ! grep -qE '^FAIL|SCRIPT ERROR' "followup130-$size.log"
           done
+      - name: Mon-Sat week, finale, victory, endless and legacy saves (three sizes + huge)
+        run: |
+          set -euo pipefail
+          for size in 360x640 390x780 960x540; do
+            export XDG_DATA_HOME=$(mktemp -d)
+            timeout 180 xvfb-run -a -s "-screen 0 1080x1920x24" godot --path . --rendering-driver opengl3 --resolution "$size" --script tests/week_render.gd -- --shots="$PWD/renders/week/$size" 2>&1 | tee "week-$size.log"
+            grep -q '^WEEK RENDER PASS$' "week-$size.log"
+            ! grep -qE '^FAIL|SCRIPT ERROR' "week-$size.log"
+            export XDG_DATA_HOME=$(mktemp -d)
+            timeout 180 xvfb-run -a -s "-screen 0 1080x1920x24" godot --path . --rendering-driver opengl3 --resolution "$size" --script tests/build135_polish.gd -- --shots="$PWD/renders/build135-polish/$size" 2>&1 | tee "polish-$size.log"
+            grep -q '^BUILD135 POLISH PASS$' "polish-$size.log"
+            ! grep -qE '^FAIL|SCRIPT ERROR' "polish-$size.log"
+          done
+          export XDG_DATA_HOME=$(mktemp -d)
+          timeout 180 xvfb-run -a -s "-screen 0 1080x1920x24" godot --path . --rendering-driver opengl3 --resolution 360x640 --script tests/week_render.gd -- --huge --shots="$PWD/renders/week/huge" 2>&1 | tee week-huge.log
+          grep -q '^WEEK RENDER PASS$' week-huge.log
       - name: Natural twist schedule unchanged since build 128
         run: |
           set -euo pipefail
@@ -106,7 +122,8 @@ jobs:
           set -euo pipefail
           export XDG_DATA_HOME=$(mktemp -d)
           timeout 600 xvfb-run -a -s "-screen 0 1080x1920x24" godot --path . --rendering-driver opengl3 --resolution 390x780 --script tests/natural_campaign.gd -- --seeds=$(seq -s, 1 40) 2>&1 | tee campaign.log
-          grep '^CAMPAIGN' campaign.log | diff -u docs/benchmarks/build130-campaign.txt -
+          grep '^CAMPAIGN' campaign.log | diff -u docs/benchmarks/build135-campaign.txt -
+          grep -q '^CAMPAIGN VICTORY [0-9]*,true,' campaign.log
       - name: Four services with input handlers and real shop upgrades
         run: |
           set -euo pipefail

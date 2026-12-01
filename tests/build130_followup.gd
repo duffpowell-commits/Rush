@@ -109,10 +109,10 @@ func _initialize() -> void:
 	await settle()
 	check(game.walk_chip_text(font, 0, 0, 200.0) == "DEV HERE", "own station chip says HERE")
 	check(game.walk_reason(0, 1) == "LIGHT FEET" and k.move_cost(0, 1) == 0, "free adjacent step names Light Feet")
-	check(game.walk_reason(0, game.Kitchen.PASS_IX).contains("CAP 2"), "a four-station walk names the 2 AP cap: " + game.walk_reason(0, game.Kitchen.PASS_IX))
+	check(game.walk_reason(0, game.Kitchen.PASS_IX).contains("MAX 2"), "a four-station walk names the 2 AP cap: " + game.walk_reason(0, game.Kitchen.PASS_IX))
 	k.cook_perks = {}
 	k.crew[0].perks = []
-	check(game.walk_reason(0, 1) == "" and game.walk_reason(0, 3) == "CAP: MAX 2 AP", "no perk: plain step, capped walk says MAX 2 AP")
+	check(game.walk_reason(0, 1) == "" and game.walk_reason(0, 3) == "MAX 2 AP", "no perk: plain step, capped walk says MAX 2 AP")
 	k.crew[0].perks = ["walk"]
 	game._after_move()
 	await settle()

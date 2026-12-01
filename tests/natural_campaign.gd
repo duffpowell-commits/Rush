@@ -89,6 +89,14 @@ func run_seed(seed_value: int) -> bool:
 		if not won:
 			ok = false
 			break
+		if service == game.WEEK_LEN:   # Saturday: the victory card, then KEEP COOKING carries the night into endless
+			var vic: Node = game.find_child("Victory", true, false)
+			var keep: Node = game.find_child("KeepCooking", true, false)
+			var week_won: bool = vic != null and keep != null and game.mode == "endless" and game.week_grades.size() == game.WEEK_LEN
+			print("CAMPAIGN VICTORY %d,%s,%s" % [seed_value, str(week_won), "|".join(game.week_grades)])
+			if keep != null:
+				keep.pressed.emit()
+				await process_frame
 		if service == last:
 			break
 		var shop: Node = game.find_child("ShopButton", true, false)
@@ -103,7 +111,7 @@ func run_seed(seed_value: int) -> bool:
 			var top: Node = get_nodes_in_group("sheet").back()
 			press_text(top, "DONE")
 			await process_frame
-		press_text(game.sheet_box, "NEXT SERVICE")
+		game.sheet_box.find_child("NextService", true, false).pressed.emit()
 		await process_frame
 		if is_instance_valid(game._lvl_box):
 			for child in game._lvl_box.get_children():

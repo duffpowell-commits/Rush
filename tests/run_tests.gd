@@ -646,7 +646,7 @@ func test_rush_save_no_double_count() -> void:
 func test_save_migrates_v1() -> void:
 	var sv = load("res://scripts/save_game.gd").new()
 	var d: Dictionary = sv._migrate({"_version": 1, "level": 3, "score": 9, "lives": 2})
-	check(int(d.level) == 3 and int(d.score) == 9 and not d.has("lives") and int(d._version) == 9, "v1 -> v9")
+	check(int(d.level) == 3 and int(d.score) == 9 and not d.has("lives") and int(d._version) == 10, "v1 -> v10")
 	sv.free()
 
 
@@ -728,7 +728,7 @@ func test_save_migrates_v2() -> void:
 	kd.erase("window")
 	kd.crew[0].hand = {"tid": 1, "dish": "BURGER"}
 	var d: Dictionary = sv._migrate({"_version": 2, "level": 1, "score": 0, "kitchen": kd})
-	check(int(d._version) == 9 and d.kitchen.window.size() == 1 and d.kitchen.crew[0].hand.is_empty(), "hand -> window")
+	check(int(d._version) == 10 and d.kitchen.window.size() == 1 and d.kitchen.crew[0].hand.is_empty(), "hand -> window")
 	var b := Kitchen.new()
 	check(b.from_dict(d.kitchen) and b.window.size() == 1, "and it loads")
 	sv.free()
@@ -792,7 +792,7 @@ func test_upgrades_carry() -> void:
 		check(String(Upgrades.ALL[id].says).length() <= 26, id + " fits the button")
 	var sv = load("res://scripts/save_game.gd").new()
 	var d: Dictionary = sv._migrate({"_version": 3, "level": 2, "score": 8})
-	check(int(d._version) == 9 and int(d.cash) == 0 and (d.perks as Array).is_empty(), "v3 -> v9")
+	check(int(d._version) == 10 and int(d.cash) == 0 and (d.perks as Array).is_empty(), "v3 -> v10")
 	sv.free()
 
 
@@ -1050,7 +1050,7 @@ func test_shop_pushes_back() -> void:
 		and Upgrades.load_tickets(["meal", "lamps", "iron", "tray"]) == 0, "no purchase penalty")
 	var sv = load("res://scripts/save_game.gd").new()
 	var old: Dictionary = sv._migrate({"_version": 5, "cash": 73, "perks": ["tray"], "temp_buys": 2})
-	check(int(old._version) == 9 and old.perks == ["tray", "temp"] and old.cash == 73, "past hires unlock crew without charge")
+	check(int(old._version) == 10 and old.perks == ["tray", "temp"] and old.cash == 73, "past hires unlock crew without charge")
 	var active: Dictionary = sv._migrate({"_version": 5, "perks": ["temp"], "temp_buys": 1})
 	check(active.perks == ["temp"], "active hire migrates without duplication")
 	var legacy := Kitchen.new()
@@ -1437,7 +1437,7 @@ func test_v9_active_run_migration() -> void:
 	old.erase("walk_limit")
 	var save := {"_version": 8, "level": 1, "cash": 73, "perks": ["comps", "temp"], "kitchen": old.duplicate(true)}
 	var migrated: Dictionary = sv._migrate(save)
-	check(migrated._version == 9 and not migrated.kitchen.get("guided_opening", true) and migrated.kitchen.get("walk_limit", 0) == 4, "v8 active run gets explicit v9 fields")
+	check(migrated._version == 10 and not migrated.kitchen.get("guided_opening", true) and migrated.kitchen.get("walk_limit", 0) == 4, "v8 active run gets explicit v9 fields")
 	check(migrated.kitchen.tickets == old.tickets and migrated.kitchen.crew == old.crew and migrated.kitchen.rng == old.rng and migrated.kitchen.pans == old.pans and migrated.kitchen.incoming == old.incoming and migrated.kitchen.turn == old.turn and migrated.cash == 73, "migration preserves play state")
 	var already := k.to_dict()
 	already.guided_opening = true
@@ -1595,5 +1595,71 @@ func test_own_station_tap_feedback_spends_nothing() -> void:
 	g.k.window.append({"tid": g.k.tickets[0].id, "dish": g.k.tickets[0].items[0].dish})
 	g._after_move()
 	check(g.act_btn.text.contains("NO AP TO RUN") and (g.act_btn.text.contains("CAN RUN") or g.act_btn.text.contains("NEXT TURN")), "spent cook at a full pass says who runs it: " + g.act_btn.text)
+	g.queue_free()
+	await process_frame
+
+
+
+## Build 135 candidate: the Mon-Sat week. A v9 night carries on in the right mode: past Saturday it
+## was already endless; on or before Saturday it's this week, with earlier grades unknown.
+func test_v10_week_migration() -> void:
+	var sv: Node = root.get_node("Save")
+	var mid: Dictionary = sv._migrate({"_version": 9, "level": 4, "cash": 50, "perks": ["temp"]})
+	check(int(mid._version) == 10 and mid.mode == "week" and (mid.week as Array).is_empty() and int(mid.level) == 4 and mid.perks == ["temp"], "v9 Thursday save -> week")
+	var late: Dictionary = sv._migrate({"_version": 9, "level": 9, "cash": 300})
+	check(late.mode == "endless" and int(late.level) == 9 and int(late.cash) == 300, "v9 service 9 save -> endless, nothing else touched")
+	var sat: Dictionary = sv._migrate({"_version": 9, "level": 6})
+	check(sat.mode == "week", "v9 Saturday save still plays the finale")
+
+
+## The week's frame never changes the deal: service n in week mode and in endless deals the same
+## tickets and twist (no new formulas, no stacked twists without Duff).
+func test_week_frame_keeps_deal() -> void:
+	var g = load("res://scenes/game.tscn").instantiate()
+	root.add_child(g)
+	await process_frame
+	for n in [1, 4, 6]:
+		g.level = n
+		g.mode = "week"
+		g.rng.seed = 77 + n
+		g._new_service()
+		var a: Dictionary = g.k.to_dict()
+		g.mode = "endless"
+		g.rng.seed = 77 + n
+		g._new_service()
+		check(g.k.to_dict() == a, "service %d deals the same in week and endless" % n)
+	g.mode = "week"
+	g.level = 3
+	check(g.service_title(3) == "WED 3/6" and g.service_title(6) == "SAT FINALE" and g.is_finale(6) and not g.is_finale(5), "week titles")
+	g.mode = "endless"
+	g.level = 7
+	check(g.service_title(7) == "ENDLESS 7" and not g.in_week(), "endless title")
+	g.queue_free()
+	await process_frame
+
+
+## Saturday served: the week is won once, the save turns endless, the next service is 7, and the
+## grade sheet still offers the shop and NEXT SERVICE under the victory card.
+func test_saturday_win_goes_endless() -> void:
+	var st: Node = root.get_node("Settings")
+	var won_before: int = int(st.get_value("weeks_won"))
+	var g = load("res://scenes/game.tscn").instantiate()
+	root.add_child(g)
+	await process_frame
+	g.level = 6
+	g.mode = "week"
+	g.week_grades = ["A", "B", "A+", "C", "B"]
+	g._new_service()
+	g.k.served = g.k.total
+	g.k.done = true
+	g._service_done()
+	await process_frame
+	check(g.mode == "endless" and g.level == 7 and g.week_grades.size() == 6, "Saturday win: endless from service 7, six grades")
+	check(int(st.get_value("weeks_won")) == won_before + 1, "weeks served counted once")
+	check(g.find_child("Victory", true, false) != null and g.find_child("KeepCooking", true, false) != null and g.find_child("NextService", true, false) != null, "victory card over the grade sheet")
+	var saved: Dictionary = root.get_node("Save").read()
+	check(saved.get("mode", "") == "endless" and int(saved.get("level", 0)) == 7 and (saved.get("week", []) as Array).size() == 6, "saved as endless service 7 with the week's grades")
+	st.set_value("weeks_won", won_before)
+	root.get_node("Save").clear()
 	g.queue_free()
 	await process_frame

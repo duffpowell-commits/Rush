@@ -71,7 +71,7 @@ func _initialize() -> void:
 		var top: Node = get_nodes_in_group("sheet").back()
 		press_text(top, "DONE")
 		await process_frame
-		press_text(game.sheet_box, "NEXT SERVICE")
+		game.sheet_box.find_child("NextService", true, false).pressed.emit()
 		await process_frame
 		if is_instance_valid(game._lvl_box):
 			for child in game._lvl_box.get_children():

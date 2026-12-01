@@ -388,7 +388,16 @@ func _run() -> void:
 	await _frames(2)
 	_check(pr.position.y >= 0.0 and pr.end.y <= vh and critic_txt == "CRITIC WALKED  -8",
 		"GRADE FIT PASS (worst-case sheet at HUGE text with the critic's stamp '%s': %d px of %d)" % [critic_txt, int(pr.size.y), int(vh)])
-	var graded: bool = game.between and grade_node != null and _find("NEXT SERVICE") != null
+	var graded: bool = game.between and grade_node != null and _find("NEXT: ") != null
+	# The week (build 135 candidate): service 1 is Monday; its sheet names the day, shows the strip with
+	# Monday's grade, and NEXT SERVICE names Tuesday. Same tickets and formulas as before.
+	var sheet_head: Label = game.find_child("SheetHead", true, false)
+	var strip: Node = game.find_child("WeekStrip", true, false)
+	var mon: Label = strip.get_node_or_null("Day1") if strip != null else null
+	var next_b: Button = game.find_child("NextService", true, false)
+	_check(game.mode == "week" and sheet_head != null and sheet_head.text == "MONDAY DONE" and mon != null and mon.text.ends_with(game.k.grade())
+		and next_b != null and next_b.text == "NEXT: TUESDAY" and game.week_grades == [game.k.grade()],
+		"WEEK PASS (Monday served: '%s', strip '%s', next '%s')" % [sheet_head.text if sheet_head else "-", mon.text.replace("\n", " ") if mon else "-", next_b.text.replace("\n", " ") if next_b else "-"])
 	# Tips carry over: they're banked, the SHOP spends them, the upgrade shapes service 2 and is saved.
 	var tips1: int = game.k.tips
 	var bonus1: int = Kitchen.GRADE_BONUS.get(game.k.grade(), 10)
@@ -407,7 +416,7 @@ func _run() -> void:
 	_check(new_gone, "SHOP NEW PASS (NEW! before the visit, then '%s')" % (shop_b.text if shop_b != null else "-"))
 	await _tray_checks(game, pst)
 	await _polish_checks(game)
-	await _click("NEXT SERVICE")
+	await _click("NEXT: ")
 	await _frames(5)
 	# 8.5 plan #4 (Duff: perks earned "like a level up system"): the hardest worker picks one of three.
 	var lvl_head: String = ""   # the sheet's title, read off the perk buttons' sheet
@@ -545,21 +554,22 @@ func _run() -> void:
 		await _frames(1)
 		waited += 1
 	await _frames(10)
-	var guarded: bool = game.over and game.find_child("Reason", true, false) != null and _find("NEW NIGHT") == null   # a beat before it takes taps (stray board taps restarted the night)
+	var guarded: bool = game.over and game.find_child("Reason", true, false) != null and _find("NEW WEEK") == null   # a beat before it takes taps (stray board taps restarted the night)
 	await get_tree().create_timer(1.2).timeout
 	_shot("gameover")
 	var reason: Node = game.find_child("Reason", true, false)
 	var fresh: Node = game.find_child("Fresh", true, false)
-	_check(fresh != null and "service 1" in fresh.text and guarded and game.over and _find("NEW NIGHT") != null and not get_node("/root/Save").exists() and reason != null and "WALKED" in reason.text,
-		"GAMEOVER PASS (game over screen says why, NEW NIGHT waits a beat and says it starts at service 1, save cleared)")
+	_check(fresh != null and "service 1" in fresh.text and guarded and game.over and _find("NEW WEEK") != null and not get_node("/root/Save").exists() and reason != null and "WALKED" in reason.text,
+		"GAMEOVER PASS (game over screen says why, NEW WEEK waits a beat and says it starts Monday, service 1, save cleared)")
 	# 8.5 pass: RETRY replays the lost service with tonight's bank and upgrades.
 	var lost_lvl: int = game.level
 	game.cash = 77
 	game.perks = ["tray"]
 	var perks_lost: Array = game.perks.duplicate()
-	var retry_ok: bool = _find("RETRY SERVICE %d" % lost_lvl) != null
+	var retry_name: String = ("RETRY " + game.day_name(lost_lvl)) if game.in_week() else "RETRY SERVICE %d" % lost_lvl
+	var retry_ok: bool = _find(retry_name) != null
 	var old_game: Node = game
-	await _click("RETRY SERVICE")
+	await _click("RETRY")
 	for i in 600:
 		if get_tree().current_scene != old_game and get_tree().current_scene != null and get_tree().current_scene.name == "Game":
 			break
@@ -567,7 +577,7 @@ func _run() -> void:
 	await _frames(5)
 	game = get_tree().current_scene
 	_check(retry_ok and game != old_game and game.level == lost_lvl and game.cash == 77 and game.perks == perks_lost and not game.over and game.k.served == 0,
-		"RETRY PASS (RETRY SERVICE %d replays it with $%d and %s kept)" % [game.level, game.cash, str(game.perks)])
+		"RETRY PASS (%s replays service %d with $%d and %s kept)" % [retry_name, game.level, game.cash, str(game.perks)])
 	# THIRD COOK: a one-time $45 purchase, celebrated with the existing crew art.
 	game.cash = 300
 	var t_before: int = game.tickets_for(game.level)

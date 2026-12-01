@@ -1,3 +1,10 @@
+# Dec 1 — Build 135 candidate: Mon-Sat week + polish (draft)
+
+- Base: PR #57 head `5ff0d2584d80c10b7b611dea03c0e7009aca2706` (build 135). Branch `preview/build135-campaign`. Jam build and main untouched.
+- Week: services 1-6 = MON-SAT (`game.gd` `mode`, `week_grades`, `service_title`, `week_strip`, `victory`, `is_finale`). Saturday finale card; victory screen (KEEP COOKING → endless 7, NEW WEEK, TITLE); `weeks_won` setting on the title; loss says the day and offers RETRY <DAY> / NEW WEEK. Save v10 (`mode`, `week`) with migration. No formula, twist or price change.
+- Evidence: 40 matched real-tap nights identical to build 135 (18 win the week, all 18 KEEP COOKING, 17 reach S8; `docs/benchmarks/build135-campaign.txt`, CI diffs it). `tests/week_render.gd` (3 sizes + HUGE): Monday to victory to endless 7, Thursday loss clears save, v9 endless and v9 mid-service resume, title CONTINUE. `tests/build135_polish.gd` (3 sizes). Rules 72/72; AUTOPLAY PASS with WEEK PASS. [Renders](renders/build135-campaign/).
+- Waiting on Duff: finale rules ([proposal](WEEK_FINALE_PROPOSAL.md)); replayability ideas ([doc](REPLAYABILITY.md)). Then Duff/Vig verify the candidate on a phone. No merge or publish.
+
 # Nov 30 — Build 130 follow-up (draft, PR from exact build 130 head)
 
 - Base: PR #56 head `6655d3afa55ad81aebacab31ad5cac4b1b327da8` (fetched from GitHub, not a reconstruction). Branch `ccr-b1ddf918-7ac7bj`. Blitzo: 8.5/10, S5 B 12/12, S6 A+ 13/13, S7 A 16/16, no cross-prep S4 to part of S8.
