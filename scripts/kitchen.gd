@@ -997,7 +997,7 @@ func _ticket_from(t: Dictionary) -> Dictionary:
 			# station now (steak: garlic butter at COLD, the same station). A cake saved needing
 			# steak strips needs nothing (its ticket keeps the minute's grace it was given).
 			item["needs"] = prep_station(item.dish)
-		if it.get("prepped", false):
+		if it.get("prepped", false) and PREP_FOR.has(item.dish):   # a cake prepped under the old rules: plain cake now
 			item["prepped"] = true
 		items.append(item)
 	var out := {"id": int(t.id), "table": int(t.table), "items": items, "time": int(t.time), "big": bool(t.big)}

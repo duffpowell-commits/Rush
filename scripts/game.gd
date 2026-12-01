@@ -1552,13 +1552,13 @@ func cross_prep_order() -> Dictionary:
 		orders.push_front(picked)
 		if pick_ix >= 0 and pick_ix < picked.items.size():
 			var it: Dictionary = picked.items[pick_ix]
-			if it.state == "wait" and (it.has("needs") or it.get("prepped", false)):
+			if it.state == "wait" and (it.has("needs") or (it.get("prepped", false) and Kitchen.PREP_FOR.has(it.dish))):
 				return {"t": picked, "item": it}
 	# Keep the just-prepared dish actionable until FIRE, even across reload.
 	for prepared in [true, false]:
 		for t in orders:
 			for it in t.items:
-				if it.state == "wait" and (it.get("prepped", false) if prepared else it.has("needs")):
+				if it.state == "wait" and ((it.get("prepped", false) and Kitchen.PREP_FOR.has(it.dish)) if prepared else it.has("needs")):
 					return {"t": t, "item": it}
 	return {}
 
@@ -1576,7 +1576,7 @@ func cross_prep_cue() -> String:
 		if sel >= 0 and sel < k.crew.size() and not k.crew[sel].out and k.crew[sel].at == src and k.action_here(sel, false) == "FIRE":
 			return "T%d %s: %s FIRES FIRST, THEN PREP" % [order.t.table, it.dish, Kitchen.STATIONS[src]]
 		return "T%d %s: %s, THEN FIRE AT %s" % [order.t.table, it.dish, prep_words(it), dest]
-	return "T%d %s: %s READY, NOW FIRE AT %s" % [order.t.table, it.dish, str(Kitchen.PREP_FOR.get(it.dish, ["", "PREP"])[1]), dest]
+	return "T%d %s: %s READY, NOW FIRE AT %s" % [order.t.table, it.dish, str(Kitchen.PREP_FOR.get(it.dish, ["", "PREP"])[1]), dest]   # (cross_prep_order skips unpaired dishes)
 
 
 ## One way to say a cross-prep dish everywhere (Dec 1, Duff): the ingredient, where it's prepped,
@@ -1771,7 +1771,7 @@ func ticket_accessibility_layout(r: Rect2, t: Dictionary) -> Array:
 		var y: float = r.position.y + DISH_ROW0 + n * dish_row_height()
 		var title: String = it.dish + (" %dT" % dish_turns(t, it) if not service_ended() and it.state in ["wait", "cooking"] else "")
 		var sub: String = {"wait": "at " + Kitchen.station_of(it.dish), "cooking": "cooking", "carried": "on the pass", "served": "served"}[it.state]
-		if it.state == "wait" and (it.has("needs") or it.get("prepped", false)):
+		if it.state == "wait" and (it.has("needs") or (it.get("prepped", false) and Kitchen.PREP_FOR.has(it.dish))):
 			# Dec 1 (Duff): ingredient, its station and the dish's station on the card. Two lines: one won't
 			# fit a 122 px card above 8 px. The title carries where it fires; the line under it, the prep.
 			title += " >" + Kitchen.station_of(it.dish)

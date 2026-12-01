@@ -1682,3 +1682,24 @@ func test_legacy_prep_save_normalises() -> void:
 	check(not t.items[0].has("needs") and int(t.items[1].needs) == 3 and int(t.time) == 7 and int(t.t0) == 10, "cake freed, steak's prep stays at COLD (garlic butter), clocks kept")
 	check(back.ticket(802).items[0].get("prepped", false), "a prepped dish stays prepped")
 	check(Kitchen.prep_name(t.items[1]) == "GARLIC BUTTER", "steak's ingredient named")
+
+
+
+## Fresh-eyes PR #60: a cake already prepped under the old rules loads as a plain cake, and its card,
+## the hint and All Orders draw without an error.
+func test_legacy_prepped_cake_is_plain() -> void:
+	var k := Kitchen.new()
+	k.start(4, 9)
+	var d: Dictionary = k.to_dict()
+	d.tickets = [{"id": 811, "table": 3, "time": 7, "t0": 8, "big": false, "items": [{"dish": "CAKE", "state": "wait", "prepped": true}]}]
+	var back := Kitchen.new()
+	check(back.from_dict(d) and not back.ticket(811).items[0].has("prepped") and not back.ticket(811).items[0].has("needs"), "legacy prepped cake loads plain")
+	var g = load("res://scenes/game.tscn").instantiate()
+	root.add_child(g)
+	await process_frame
+	g.k.tickets = [{"id": 812, "table": 4, "time": 7, "t0": 8, "big": false, "items": [{"dish": "CAKE", "state": "wait", "prepped": true}]}]
+	var lines: Array = g.ticket_accessibility_layout(g.ticket_rect(0), g.k.tickets[0])
+	var rows: Array = lines.filter(func(l): return l.kind in ["dish", "state"]).map(func(l): return l.text)
+	check(rows == ["CAKE 2T", "at COLD"] and g.cross_prep_cue() == "", "a stray prepped cake draws as a plain cake, no hint: " + str(rows))
+	g.queue_free()
+	await process_frame
