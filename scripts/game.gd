@@ -402,7 +402,8 @@ func _refresh_hud() -> void:
 	act_btn.text = a if a != "" else "TAP A STATION"   # nothing to do here: say how to move
 	var waiting_pan := cooking_here(sel)
 	if a == "" and not waiting_pan.is_empty():   # build 130: a pan still cooking says when PLATE opens, not "tap a station"
-		act_btn.text = "%s: %s IN %d\nPLATE WHEN UP" % [k.crew[sel].name, waiting_pan.dish, int(waiting_pan.left)]
+		# Blitzo build 153: a greyed button read like an action. Say it's a wait, and what ends it.
+		act_btn.text = "%s: %s UP IN %d\nWAIT: PLATE WHEN UP" % [k.crew[sel].name, waiting_pan.dish, int(waiting_pan.left)]
 	if a == "" and not k.crew[sel].out and k.crew[sel].ap <= 0 and not k.has_free_walk(sel):   # say why: this cook is spent till END TURN
 		act_btn.text = "%s: %s" % [k.crew[sel].name, "CHASING FOX" if k.crew[sel].get("fox", false) else ("ON BREAK" if k.crew[sel].get("brk", false) else "NO MOVES")]   # short: HUGE text wraps it over the status line
 	if a == "" and not k.crew[sel].out and k.crew[sel].ap <= 0 and not k.crew[sel].get("fox", false) and not k.crew[sel].get("brk", false) \
@@ -750,8 +751,8 @@ func _end_pressed() -> void:
 			else ("%s TAKES 5" % brk[0] if not brk.is_empty() else "")
 		end_btn.text = ("BURNS! TAP AGAIN\n" + other) if other != "" else "BURNS! TAP\nAGAIN TO END"
 		fit_button_text(end_btn, Vector2(176, 96), 24)
-		# Blitzo build 151: the warning was a 24 px flash by END TURN and went unseen. Put it on the pan that
-		# burns, bigger, and keep it up longer.
+		# Blitzo builds 151-153: the strip gets the words, each burning pan gets a ring now and a red
+		# "PLATE IT FIRST?" plate for as long as the confirm is armed (pan_warning, drawn in _draw_field).
 		for i in k.pans.size():
 			var bp: Dictionary = k.pans[i]
 			if not bp.is_empty() and bp.left <= 0 and bp.sat >= k.burn_limit(bp):
@@ -1076,11 +1077,12 @@ func open_shop(welcome := false, bought := "", paid := 0) -> void:
 		bank.set_meta("bought", bought)
 		_stamp(bank)
 	box.add_child(bank)
-	if welcome:
-		var message := UI.label("WELCOME, JO!  •  JOINS THE NEXT SERVICE", 16, UI.key("good"))
-		message.name = "ShopWelcome"
-		message.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		box.add_child(message)
+	# Blitzo build 153: the WELCOME line only appeared after a THIRD COOK buy, so the panel grew and shifted.
+	# The row is always there (blank until then), so a buy never changes the panel's height.
+	var message := UI.label("WELCOME, JO!  •  JOINS THE NEXT SERVICE" if welcome else " ", 16, UI.key("good"))
+	message.name = "ShopWelcome"
+	message.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	box.add_child(message)
 	var owned: Array[String] = []
 	var listed: Array = Upgrades.shown(perks, level)
 	for id in Upgrades.ORDER:
@@ -1796,6 +1798,13 @@ func guide_target() -> String:
 	if step < 2 and not k.pans[st].is_empty() and k.pans[st].left > 0:
 		return "ACT" # the alternate action is already at this cook's station
 	return "ACT" if k.crew[sel].at == st else Kitchen.STATIONS[st]
+
+
+## What the rail says when no ticket is up (Blitzo build 153), or "" when it isn't empty.
+func rail_clear_text() -> String:
+	if k == null or service_ended() or not k.tickets.is_empty():
+		return ""
+	return "RAIL CLEAR: NEXT ORDER BELOW" if not k.incoming.is_empty() else "RAIL CLEAR: ALL ORDERS OUT"
 
 
 ## The guided Monday's key to the two numbers it uses, shown under its step banner, or "".
@@ -2836,6 +2845,13 @@ func _draw_field(f: Control) -> void:
 	f.draw_string(font, Vector2(pad, y0 - 32), "OUT %d   WALKED %d/%d   TIPS $%d" % [k.served, mini(k.walked, lives_max), lives_max, k.tips],
 		HORIZONTAL_ALIGNMENT_LEFT, f.size.x - 20, UI.font_size(18), UI.key("bad") if k.walked >= lives_max - 1 else ink)
 	f.draw_string(font, Vector2(pad, y0 + 240 + rail_extra()), ("SWIPE %d–%d/%d" % [rail_off + 1, mini(rail_off + 4, k.tickets.size()), k.tickets.size()] if k.tickets.size() > 4 and not service_ended() else next_line(font, f.size.x - 20 - more_w)), HORIZONTAL_ALIGNMENT_LEFT, f.size.x - 20 - more_w, UI.font_size(18), ink)
+	if k.tickets.is_empty() and not service_ended():
+		# Blitzo build 153: an empty rail was just blank. Say so, and point at the NEXT line under it.
+		var rr := Rect2(ticket_rect(0).position, Vector2(ticket_rect(3).end.x - ticket_rect(0).position.x, 60))
+		_plate(f, rr)
+		var clear := rail_clear_text()
+		f.draw_string(font, rr.position + Vector2(0, 38), clear, HORIZONTAL_ALIGNMENT_CENTER, rr.size.x,
+			fit_scaled_text(font, clear, rr.size - Vector2(12, 8), 22), ink)
 	# Dec 1 (Blitzo build 145): the guided Monday never said what the moves badge and "2T" mean. A KEY card
 	# takes the last rail slot while it's empty (Monday has at most three tickets up).
 	var legend := guide_legend()
@@ -3113,7 +3129,26 @@ func _draw_field(f: Control) -> void:
 			f.draw_string(font, r.position + Vector2(0, r.size.y - 12), msg, HORIZONTAL_ALIGNMENT_CENTER, r.size.x, UI.font_size(14), col)
 		f.draw_line(cook_visual_pos(_press_cook), _drag_pos, UI.ACCENT, 3.0)
 	_draw_fox(f)
+	for i in k.pans.size():   # Blitzo build 153: the armed burn confirm's warning sits on each pan, drawn last
+		var pw := pan_warning(i)
+		if pw.is_empty():
+			continue
+		var sr := station_rect(i)
+		var wb := Rect2(sr.position.x + 2, sr.position.y + 38, sr.size.x - 4, 34)
+		f.draw_rect(wb, UI.key("bad"))
+		f.draw_rect(wb, Color.BLACK, false, 2.0)
+		var wfs := fit_scaled_text(font, pw, wb.size - Vector2(6, 4), 18)
+		f.draw_string(font, wb.position + Vector2(0, (wb.size.y - font.get_height(wfs)) / 2.0 + font.get_ascent(wfs)), pw,
+			HORIZONTAL_ALIGNMENT_CENTER, wb.size.x, wfs, Color.WHITE)
 	_draw_fx(f)
+
+
+## "PLATE IT FIRST?" on station i while the END TURN burn confirm is armed and its pan would burn, or "".
+func pan_warning(i: int) -> String:
+	if not _end_armed or k == null or i >= k.pans.size():
+		return ""
+	var p: Dictionary = k.pans[i]
+	return "PLATE IT FIRST?" if not p.is_empty() and p.left <= 0 and p.sat >= k.burn_limit(p) else ""
 
 
 var _fox_t0 := 0   # when the fox popped up (ms), for its pop-in

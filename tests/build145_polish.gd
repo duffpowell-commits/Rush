@@ -95,6 +95,16 @@ func _initialize() -> void:
 	check(pan2 >= 0 and warn_fx.size() == 2 and warn_fx.any(func(e): return game.station_rect(pan2).grow(40).has_point(e.pos)),
 		"both burning pans get PLATE IT FIRST? (%d warnings)" % warn_fx.size())
 	await shot("end_confirm")
+	# Build 153: the warning is drawn ON the pan while armed. Check the screen, not just the data.
+	check(game.pan_warning(pan_ix) == "PLATE IT FIRST?", "pan_warning names the burning pan while armed")
+	game.field.queue_redraw()
+	await RenderingServer.frame_post_draw
+	var img: Image = root.get_texture().get_image()
+	var sr: Rect2 = game.station_rect(pan_ix)
+	var spot: Vector2 = root.get_final_transform() * (game.field.get_global_transform_with_canvas() * Vector2(sr.position.x + 8, sr.position.y + 44))
+	var px: Color = img.get_pixelv(Vector2i(clampi(int(spot.x), 0, img.get_width() - 1), clampi(int(spot.y), 0, img.get_height() - 1)))
+	var red: Color = game.UI.key("bad")
+	check(absf(px.r - red.r) < 0.12 and absf(px.g - red.g) < 0.12 and absf(px.b - red.b) < 0.12, "red PLATE IT FIRST? plate is on screen over the pan (pixel %s)" % px)
 	game.end_btn.pressed.emit()
 	await settle()
 	check(k.turn == turn_before + 1, "second press ends the turn")
@@ -181,6 +191,49 @@ func _initialize() -> void:
 	await shot("shop_bought")
 	game.UI.close_sheet(bank2.get_parent())
 	await settle()
+	# Build 153: shop panel height stays put through a THIRD COOK buy (the WELCOME row is always there).
+	game.cash = 999
+	game.open_shop()
+	await settle()
+	var pb: Label = game.find_child("Bank", true, false)
+	var panel0: float = pb.get_parent().get_parent().size.y
+	game.UI.close_sheet(pb.get_parent())
+	await settle()
+	game.open_shop(true, "temp", 45)
+	await settle()
+	var pb2: Label = game.find_child("Bank", true, false)
+	check(absf(pb2.get_parent().get_parent().size.y - panel0) < 0.5, "shop panel same height after THIRD COOK (%.0f / %.0f)" % [panel0, pb2.get_parent().get_parent().size.y])
+	game.UI.close_sheet(pb2.get_parent())
+	await settle()
+	# Build 153: a waiting pan says it's a wait; an empty rail says so; PLATE right after a walk plates.
+	var kw = game.k
+	game.between = false
+	game.over = false
+	var cw: int = 0
+	var stw: int = kw.crew[cw].at
+	kw.pans[stw] = {"dish": "BURGER", "left": 1, "sat": 0, "by": cw, "tid": 901}
+	game.sel = cw
+	kw.guided_opening = false   # the guided Monday swaps in its own step cue on this button
+	game._after_move()
+	check(game.act_btn.text.contains("WAIT") and game.act_btn.text.contains("UP IN 1"), "waiting pan's button says WAIT: " + game.act_btn.text.replace("\n", " / "))
+	kw.pans[stw] = {}
+	var saved_tickets: Array = kw.tickets
+	kw.tickets = []
+	check(game.rail_clear_text().begins_with("RAIL CLEAR"), "empty rail says RAIL CLEAR: " + game.rail_clear_text())
+	kw.tickets = saved_tickets
+	var other := -1
+	for i in mini(kw.pans.size(), 4):
+		if kw.is_open(i) and i != stw:
+			other = i
+			break
+	kw.crew[cw].ap = 3
+	kw.pans[other] = {"dish": "FRIES", "left": 0, "sat": 0, "by": cw, "tid": kw.tickets[0].id if not kw.tickets.is_empty() else 901}
+	game.tap(game.station_rect(other).get_center())
+	await settle()
+	check(kw.crew[cw].at == other, "tap walked the cook to the pan")
+	game.act()
+	await settle()
+	check(kw.pans[other].is_empty(), "PLATE right after the walk plates the pan (Blitzo build 153 #4)")
 	# Intro: SKIP stops paging at once.
 	var intro: Control = load("res://scenes/intro.tscn").instantiate()
 	root.add_child(intro)
