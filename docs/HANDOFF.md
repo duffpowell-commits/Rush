@@ -6,6 +6,7 @@
 - 3 The picked cook's move shows on their own empty station before a tap ("FIRE BELOW", `here_action_cue`). Station taps still never act (build 130 rule).
 - 4 END TURN on days 1-2 with a pan that burns: first press arms ("BURNS! TAP AGAIN TO END" + "PLATE IT FIRST?"), second ends (`_end_pressed`, `END_CONFIRM_DAYS`). Any other move disarms. `end_turn()` from code (bot/autoplay) is never held.
 - 5 Grade sheet: "97 OF 100 POINTS / SERVED 60/60, SPEED 22/25, NO BURNS 15/15" (+ walkouts/critic). TONIGHT card backdrop 0.9 (was 0.7).
+- Also: CROSS PREP's TONIGHT text is 20 at HUGE (was 24). On main a Saturday CROSS PREP roll at HUGE put HEARD! 2-4 px off a 360x640 screen; CI's week_render hit it at random (run 148). `tests/build145_polish.gd` now checks every twist's Saturday card at HUGE.
 - Not done: the shop panel's small height shift after a purchase (Blitzo minor #6).
 - Evidence: `tests/build145_polish.gd` (seen failing on main: 11 FAILs; passes at 360x640, 390x780, 960x540; in CI). [Renders](renders/build145-polish/).
 - Waiting on: Blitzo's exact-build review on the PR, then Duff. No merge or publish.

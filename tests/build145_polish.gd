@@ -111,6 +111,34 @@ func _initialize() -> void:
 	else:
 		check(false, "TONIGHT card opened")
 
+	# 7. Every twist's TONIGHT card fits at HUGE text (CI's week_render only saw the one Saturday rolled:
+	# CROSS PREP put HEARD! 2-4 px off a 360x640 screen).
+	root.get_node("Settings").set_value("text_size", 3)   # HUGE applies on load: rebuild the scene
+	game.queue_free()
+	await settle()
+	root.get_node("Save").clear()
+	game = load("res://scenes/game.tscn").instantiate()
+	root.add_child(game)
+	current_scene = game
+	await settle()
+	var view := Rect2(Vector2.ZERO, root.get_visible_rect().size).grow(1.0)
+	for ev in [""] + preload("res://scripts/kitchen.gd").EVENTS.keys():
+		if is_instance_valid(game.twist_box):
+			game.UI.close_sheet(game.twist_box)
+			game.twist_box = null
+		await settle()
+		game.level = 6   # Saturday: the finale card is the tallest
+		game.k.service = 6
+		game.k.event = ev
+		game.tonight()
+		await settle()
+		var off: Array[String] = []
+		for c in game.twist_box.find_children("*", "Control", true, false):
+			if (c is Button or c is Label) and c.is_visible_in_tree() and not view.encloses(c.get_global_rect()):
+				off.append("%s %s" % [c.name, c.get_global_rect()])
+		check(off.is_empty(), "HUGE Saturday card fits: %s %s" % [ev, off])
+	root.get_node("Settings").set_value("text_size", 1)
+
 	print("BUILD145 POLISH PASS" if failures == 0 else "BUILD145 POLISH FAIL")
 	quit(0 if failures == 0 else 1)
 

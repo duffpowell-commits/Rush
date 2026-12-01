@@ -1401,7 +1401,7 @@ func tonight() -> void:
 		head.name = "Twist"
 		box.add_child(head)
 		if k.event == "prep":
-			var explain := UI.label("PREP at the ticket’s ingredient station (1 AP; Prep Hand may be free). No pan or carrying. Then FIRE at the dish’s cooking station.", 24)
+			var explain := UI.label("PREP at the ticket’s ingredient station (1 AP; Prep Hand may be free). No pan or carrying. Then FIRE at the dish’s cooking station.", 20 if float(_settings.text_scale()) > 1.2 else 24)   # HUGE: at 24 HEARD! fell off a 360x640 screen (week_render, Dec 1)
 			explain.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			box.add_child(explain)
 		else:
