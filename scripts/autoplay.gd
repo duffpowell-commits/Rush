@@ -1455,7 +1455,7 @@ func _polish_checks(game: Node) -> void:
 		pairs_ok = pairs_ok and Kitchen.prep_station(dish) != Kitchen.DISHES[dish].st
 	var burger := {"dish": "BURGER", "state": "wait", "needs": Kitchen.prep_station("BURGER")}
 	_check(pairs_ok and game.prep_words(burger) == "PREP BLUE CHEESE AT COLD" and Kitchen.PREP_FOR["SALAD"][1] == "STEAK STRIPS",
-		"PAIRING PASS (%d dishes paired, cake exempt; burger reads '%s')" % [Kitchen.PREP_FOR.size(), game.prep_words(burger)])
+		"PAIRING PASS (%d dishes paired, cake skips; burger reads '%s')" % [Kitchen.PREP_FOR.size(), game.prep_words(burger)])
 	# DOUBLE BURNERS (shop): one FIRE cooks fries for two tables.
 	kk.event = ""
 	kk.batch_stations = [1]

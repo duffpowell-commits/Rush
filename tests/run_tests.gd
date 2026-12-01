@@ -1645,8 +1645,8 @@ func test_prep_pairings_per_dish() -> void:
 	check(Kitchen.PREP_FOR.keys().filter(func(d): return "STEAK" in Kitchen.PREP_FOR[d][1]) == ["SALAD"], "only the salad takes steak")
 
 
-## Same frequency: every prep_every-th dish, and a cake's turn passes to the next dish. Forced CROSS PREP,
-## services 4-6, 120 seeds: cake never marked; marks within the old per-station count (cake's slid).
+## Same rule: every prep_every-th dish, except a cake, which skips its turn (Duff, Dec 1: "cake skips").
+## Forced CROSS PREP, services 4-6, 120 seeds: exactly the non-cake prep slots are marked, never a cake.
 func test_prep_frequency_kept() -> void:
 	var marked := 0
 	var slots := 0
@@ -1659,13 +1659,14 @@ func test_prep_frequency_kept() -> void:
 			for tk in k.tickets + k.incoming.map(func(inc): return inc.ticket):   # arrival order: the rail first
 				for it in tk.items:
 					i += 1
-					slots += int(i % k.prep_every == 1)
+					var slot: bool = i % k.prep_every == 1
+					slots += int(slot and it.dish != "CAKE")
 					marked += int(it.has("needs"))
 					cakes += int(it.dish == "CAKE" and it.has("needs"))
+					check(it.has("needs") == (slot and it.dish != "CAKE"), "marked exactly on a non-cake prep turn")
 					if it.has("needs"):
 						check(int(it.needs) == Kitchen.prep_station(it.dish), "marked at its own pairing")
-	check(cakes == 0, "no cake ever needs prep")
-	check(marked <= slots and marked >= slots * 0.97, "prep frequency kept: %d marked of %d slots" % [marked, slots])
+	check(cakes == 0 and marked == slots and marked > 1000, "%d marked = %d non-cake prep turns, no cake" % [marked, slots])
 
 
 ## A service saved under the per-station pairings loads with each dish's own pairing; cake's is dropped.

@@ -1626,8 +1626,11 @@ func _coach_next() -> void:
 		return # The first-ticket checklist replaces generic prompts.
 	if k == null or paused or over or between or is_instance_valid(twist_box):
 		return
+	for ch in get_children():   # a stale COOK FIRST goes wherever it sits among the hints (build 130 review)
+		if ch.name == "Coach_pick" and pickable_tickets() < 2 and not ch.is_queued_for_deletion():
+			ch.queue_free()
 	for ch in get_children():
-		if ch.name.begins_with("Coach_"):
+		if ch.name.begins_with("Coach_") and not ch.is_queued_for_deletion():
 			# A hint the player hasn't acted on in COACH_TURNS turns retires, so it never parks over
 			# the line all night (RUSH IT sat through two services in the blind review).
 			if k.turn - int(ch.get_meta("turn", k.turn)) >= COACH_TURNS and ch.has_method("retire"):

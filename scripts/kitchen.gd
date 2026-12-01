@@ -69,7 +69,7 @@ const OPENS := [1, 1, 2, 3]
 const TEMPS := ["JO", "KAI"]
 ## CROSS PREP: the ingredient each dish takes, and the station it's prepped at ([station, name]).
 ## Dec 1 (Duff): one pairing per dish, a real kitchen pairing, never the dish's own station. It was one
-## per station, so the cake took steak strips. CAKE takes nothing: its turn passes to the next dish.
+## per station, so the cake took steak strips. CAKE takes nothing: a cake on a prep turn just skips it.
 ## Every dish preps at the station it did before; names kept short so a ticket card reads at 10 px+.
 const PREP_FOR := {
 	"BURGER": [3, "BLUE CHEESE"],        # crumbled at COLD
@@ -238,16 +238,15 @@ func _set_up_event() -> void:
 			_mark(count / 3, "critic")
 		"prep":   # every prep_every-th dish needs an ingredient from another station; its table gets a minute's grace
 			var n := 0
-			var owed := false   # a dish whose turn it was takes nothing (cake): the next dish that can, does
 			for inc in incoming:
 				var marked := false
 				for it in inc.ticket.items:
 					n += 1
-					if n % maxi(prep_every, 1) == 1 or prep_every <= 1 or owed:
-						owed = not PREP_FOR.has(it.dish)
-						if not owed:
-							it["needs"] = prep_station(it.dish)
-							marked = true
+					# Duff, Dec 1 (picked "cake skips"): a cake on a prep turn just takes nothing. Passing the
+					# turn on kept the count but made late services ~3 points harder (docs/benchmarks).
+					if (n % maxi(prep_every, 1) == 1 or prep_every <= 1) and PREP_FOR.has(it.dish):
+						it["needs"] = prep_station(it.dish)
+						marked = true
 				if marked:
 					inc.ticket.time += 1
 					inc.ticket.t0 = inc.ticket.time
