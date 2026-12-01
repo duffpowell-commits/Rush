@@ -234,6 +234,50 @@ func _initialize() -> void:
 	game.act()
 	await settle()
 	check(kw.pans[other].is_empty(), "PLATE right after the walk plates the pan (Blitzo build 153 #4)")
+	# Build 154: a ticket whose pan is up says UP: PLATE (not "0T / COOKING").
+	var kt = game.k
+	var tk: Dictionary = {"id": 951, "table": 13, "time": 8, "t0": 8, "big": false, "items": [{"dish": "SCAMPI", "state": "cooking"}]}
+	kt.tickets.append(tk)
+	var sp := -1
+	for i in mini(kt.pans.size(), 4):
+		if kt.is_open(i) and kt.pans[i].is_empty():
+			sp = i
+			break
+	kt.pans[sp] = {"dish": "SCAMPI", "left": 0, "sat": 0, "by": 0, "tid": 951}
+	var tl: Array = game.ticket_accessibility_layout(game.ticket_rect(0), tk)
+	var st_line: Array = tl.filter(func(l): return l.kind == "state")
+	var d_line: Array = tl.filter(func(l): return l.kind == "dish")
+	check(not st_line.is_empty() and st_line[0].text == "UP: PLATE" and not d_line[0].text.contains("0T"), "up pan's ticket says UP: PLATE (%s / %s)" % [d_line[0].text, st_line[0].text])
+	kt.pans[sp] = {}
+	kt.tickets.erase(tk)
+	# Build 154: the status line has its own dark strip.
+	var sl: Label = game.note   # by reference: a HUD rebuild renames the node
+	check(sl != null and sl.has_theme_stylebox_override("normal"), "status line sits on its own strip")
+	# Build 154: with three cooks (Jo at the pass, Mo next door) no point on a station picks a cook.
+	if not game.perks.has("temp"):
+		game.perks.append("temp")
+	game._new_service()
+	game._build()
+	await settle()
+	if is_instance_valid(game.twist_box):
+		game.UI.close_sheet(game.twist_box)
+		game.twist_box = null
+	var k3 = game.k
+	check(k3.crew.size() >= 3, "third cook on the line (%d cooks)" % k3.crew.size())
+	if k3.crew.size() >= 3:
+		k3.crew[2].at = game.Kitchen.PASS_IX
+		k3.crew[1].at = game.Kitchen.PASS_IX - 1
+		game._after_move()
+		await settle()
+		var hits: Array[String] = []
+		for i in game.Kitchen.STATIONS.size():
+			var h: Rect2 = game.station_hit(i)
+			for gx in 6:
+				for gy in 6:
+					var pt := h.position + Vector2(h.size.x * (gx + 0.5) / 6.0, h.size.y * (gy + 0.5) / 6.0)
+					if game.cook_at(pt) >= 0:
+						hits.append("%s %s" % [game.Kitchen.STATIONS[i], pt])
+		check(hits.is_empty(), "no point on any station picks a cook (%d hits: %s)" % [hits.size(), hits.slice(0, 3)])
 	# Intro: SKIP stops paging at once.
 	var intro: Control = load("res://scenes/intro.tscn").instantiate()
 	root.add_child(intro)
@@ -289,6 +333,21 @@ func _initialize() -> void:
 		game.UI.close_sheet(game.sheet_box)
 		game.between = false
 		await settle()
+		var kh = game.k
+		kh.guided_opening = false
+		var sh: int = kh.crew[0].at
+		kh.pans[sh] = {"dish": "SCAMPI", "left": 1, "sat": 0, "by": 0, "tid": 1}
+		game.sel = 0
+		game._after_move()
+		await settle()
+		await settle()
+		var fo2: Vector2 = game.field.get_global_rect().position
+		var clear: bool = game.act_btn.size.y <= 97.0
+		for c in kh.crew.size():
+			var cp2: Vector2 = game.cook_visual_pos(c) + fo2
+			clear = clear and not Rect2(cp2.x - 50, cp2.y + game.COOK_R + 44, 100, 22).intersects(game.act_btn.get_global_rect())
+		check(game.act_btn.text.contains("WAIT") and clear, "%s wait cue fits its button and clears STRESS (%s, h %.0f)" % [tname, game.act_btn.text.replace("\n", " / "), game.act_btn.size.y])
+		kh.pans[sh] = {}
 		if ts == 2:
 			continue
 		var view := Rect2(Vector2.ZERO, root.get_visible_rect().size).grow(1.0)

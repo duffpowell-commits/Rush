@@ -246,6 +246,14 @@ func _build() -> void:
 	note.autowrap_mode = TextServer.AUTOWRAP_OFF
 	note.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	note.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	# Blitzo build 154: "TABLE 16 OUT" centred just above RUSH read as the button's label. Give the status
+	# line its own dark strip so it reads as news, not a caption.
+	var nsb := StyleBoxFlat.new()
+	nsb.bg_color = Color(0, 0, 0, 0.72)
+	nsb.content_margin_left = 8
+	nsb.content_margin_right = 8
+	note.add_theme_stylebox_override("normal", nsb)
+	note.name = "StatusLine"
 	add_child(note)
 	feedback = UI.label("", 15, UI.ACCENT)
 	feedback.add_theme_font_size_override("font_size", UI.font_size(17))
@@ -1528,6 +1536,8 @@ var _coach_t := 0.0
 
 
 func _process(dt: float) -> void:
+	if is_instance_valid(note):
+		note.visible = not note.text.is_empty()   # its dark strip only while there's news on it
 	_tick_fx(dt)
 	_coach_t += dt
 	if _coach_t >= 0.25:
@@ -2091,10 +2101,12 @@ func ticket_accessibility_layout(r: Rect2, t: Dictionary) -> Array:
 	for n in t.items.size():
 		var it: Dictionary = t.items[n]
 		var y: float = r.position.y + DISH_ROW0 + n * dish_row_height()
-		var title: String = it.dish + (" %dT" % dish_turns(t, it) if not service_ended() and it.state in ["wait", "cooking"] else "")
+		# Blitzo build 154: a pan that's up still read "SCAMPI 0T / COOKING" on its ticket. Up = no turns, PLATE.
+		var up: bool = it.state == "cooking" and dish_turns(t, it) <= 0
+		var title: String = it.dish + (" %dT" % dish_turns(t, it) if not service_ended() and it.state in ["wait", "cooking"] and not up else "")
 		# Build 135 (Blitzo: late tickets were hard to read): the station line gets more of the row and
 		# shorter words, so it fits a size you can read on a busy rail.
-		var sub: String = {"wait": Kitchen.station_of(it.dish), "cooking": "COOKING", "carried": "ON PASS", "served": "SERVED"}[it.state]
+		var sub: String = "UP: PLATE" if up else {"wait": Kitchen.station_of(it.dish), "cooking": "COOKING", "carried": "ON PASS", "served": "SERVED"}[it.state]
 		if it.state == "wait" and (it.has("needs") or (it.get("prepped", false) and Kitchen.PREP_FOR.has(it.dish))):
 			# Dec 1 (Duff): ingredient, its station and the dish's station on the card. Two lines: one won't
 			# fit a 122 px card above 8 px. The title carries where it fires; the line under it, the prep.
