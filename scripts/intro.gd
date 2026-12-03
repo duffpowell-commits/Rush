@@ -78,7 +78,12 @@ func _show() -> void:
 	get_node("/root/Subs").clear()
 
 
+var leaving := false   # SKIP or the last card: the title is loading, so taps no longer page cards
+
+
 func next() -> void:
+	if leaving:
+		return
 	i += 1
 	if i >= CARDS.size():
 		done()
@@ -87,8 +92,43 @@ func next() -> void:
 
 
 func done() -> void:
+	# Blitzo build 149: on the web the title takes a moment to load, so SKIP looked like it only paged one
+	# card. Say it's going, and stop paging.
+	if leaving:
+		return
+	leaving = true
+	text.text = "TO THE KITCHEN..."
+	stamp.text = ""
 	get_node("/root/Settings").set_value("intro_seen", true)
 	get_node("/root/Loader").go("res://scenes/title.tscn")
+	# Blitzo builds 150-152: if the threaded load stalls, don't trap the player on a locked card. Check every
+	# FALLBACK_STEP s; wait while the load is still live, but never past FALLBACK_CAP s in all.
+	var t := Timer.new()   # a child timer: freed with the intro, so it never fires after we've left
+	t.one_shot = true
+	t.wait_time = FALLBACK_STEP
+	var waited := [0.0]
+	t.timeout.connect(func():
+		waited[0] += FALLBACK_STEP
+		var ld: Node = get_node("/root/Loader")
+		var live: bool = ld.busy() and ResourceLoader.load_threaded_get_status(TITLE) == ResourceLoader.THREAD_LOAD_IN_PROGRESS
+		if fallback_action(waited[0], live) == "wait":
+			t.start()
+			return
+		ld.set("_path", "")   # take the title over from the loader, so it can't change scenes a second time
+		get_tree().change_scene_to_file(TITLE))
+	add_child(t)
+	t.start()
+
+
+const TITLE := "res://scenes/title.tscn"
+const FALLBACK_STEP := 6.0
+const FALLBACK_CAP := 20.0
+
+
+## What the SKIP fallback does after `waited` seconds: "wait" while the title is still loading and under the
+## cap, else "go" (load failed, loader idle, or it has hung past FALLBACK_CAP). Pure, so it's tested directly.
+static func fallback_action(waited: float, loading: bool) -> String:
+	return "wait" if loading and waited < FALLBACK_CAP else "go"
 
 
 func _notification(what: int) -> void:

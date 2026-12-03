@@ -212,7 +212,7 @@ func _build() -> void:
 	MenuArt.diner_button(undo_btn)
 	undo_btn.name = "UndoButton"
 	_corner(undo_btn, not left, true, 150)
-	end_btn = UI.button("END TURN", end_turn, 96)
+	end_btn = UI.button("END TURN", _end_pressed, 96)
 	MenuArt.diner_button(end_btn)
 	end_btn.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART   # the two-line burn warning at big text sizes
 	end_btn.grow_vertical = Control.GROW_DIRECTION_BEGIN
@@ -246,6 +246,14 @@ func _build() -> void:
 	note.autowrap_mode = TextServer.AUTOWRAP_OFF
 	note.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	note.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	# Blitzo build 154: "TABLE 16 OUT" centred just above RUSH read as the button's label. Give the status
+	# line its own dark strip so it reads as news, not a caption.
+	var nsb := StyleBoxFlat.new()
+	nsb.bg_color = Color(0, 0, 0, 0.72)
+	nsb.content_margin_left = 8
+	nsb.content_margin_right = 8
+	note.add_theme_stylebox_override("normal", nsb)
+	note.name = "StatusLine"
 	add_child(note)
 	feedback = UI.label("", 15, UI.ACCENT)
 	feedback.add_theme_font_size_override("font_size", UI.font_size(17))
@@ -368,6 +376,7 @@ func _refresh_hud() -> void:
 				ch.hide()
 				ch.queue_free() # The explicit checklist owns this band, including after a restored run.
 	var a := k.action_here(sel, false)
+	_end_armed = false   # any other move or refresh disarms the burn confirm
 	end_btn.text = "END TURN"
 	var quits := cooks_quitting()
 	if not quits.is_empty():   # the worst news first: everyone who walks out if the turn ends now
@@ -401,7 +410,8 @@ func _refresh_hud() -> void:
 	act_btn.text = a if a != "" else "TAP A STATION"   # nothing to do here: say how to move
 	var waiting_pan := cooking_here(sel)
 	if a == "" and not waiting_pan.is_empty():   # build 130: a pan still cooking says when PLATE opens, not "tap a station"
-		act_btn.text = "%s: %s IN %d\nPLATE WHEN UP" % [k.crew[sel].name, waiting_pan.dish, int(waiting_pan.left)]
+		# Blitzo build 153: a greyed button read like an action. Say it's a wait, and what ends it.
+		act_btn.text = "%s: %s UP IN %d\nWAIT: PLATE WHEN UP" % [k.crew[sel].name, waiting_pan.dish, int(waiting_pan.left)]
 	if a == "" and not k.crew[sel].out and k.crew[sel].ap <= 0 and not k.has_free_walk(sel):   # say why: this cook is spent till END TURN
 		act_btn.text = "%s: %s" % [k.crew[sel].name, "CHASING FOX" if k.crew[sel].get("fox", false) else ("ON BREAK" if k.crew[sel].get("brk", false) else "NO MOVES")]   # short: HUGE text wraps it over the status line
 	if a == "" and not k.crew[sel].out and k.crew[sel].ap <= 0 and not k.crew[sel].get("fox", false) and not k.crew[sel].get("brk", false) \
@@ -629,8 +639,8 @@ var fx: Array = []           # {kind, pos, t, life, col, text, size, vel}
 var shake_amt := 0.0
 
 
-func _fx_text(pos: Vector2, text: String, col: Color, size: int = 28) -> void:
-	fx.append({"kind": "text", "pos": pos, "t": 0.0, "life": 0.9, "col": col, "text": text, "size": size})
+func _fx_text(pos: Vector2, text: String, col: Color, size: int = 28, life: float = 0.9) -> void:
+	fx.append({"kind": "text", "pos": pos, "t": 0.0, "life": life, "col": col, "text": text, "size": size})
 	if feedback != null:
 		feedback.text = text
 		feedback.add_theme_color_override("font_color", UI.ink())
@@ -723,6 +733,44 @@ func _draw_fx(f: Control) -> void:
 
 
 ## One minute of service passes.
+## Dec 1 (Blitzo build 145): one stray END TURN burned a pan with no warning that landed. On the first
+## two days a press while a pan will burn arms the button; the second press ends the turn. Code callers
+## (autoplay, the bot) call end_turn() directly and never see this.
+const END_CONFIRM_DAYS := 2
+var _end_armed := false
+
+func end_confirm_needed() -> bool:
+	if k == null or service_ended() or paused or over or between or not in_week() or k.service > END_CONFIRM_DAYS:   # Mon/Tue of a week only (Blitzo build 149: not endless/legacy)
+		return false
+	for p in k.pans:
+		if not p.is_empty() and p.left <= 0 and p.sat >= k.burn_limit(p):
+			return true
+	return false
+
+
+func _end_pressed() -> void:
+	if end_confirm_needed() and not _end_armed:
+		_end_armed = true
+		# Blitzo build 149: a quit or TAKES 5 warning outranks the burn on this button; keep it in view
+		# (the burn itself stays on the "! BURNS NEXT TURN" banner).
+		var quits := cooks_quitting()
+		var brk := cooks_breaking()
+		var other := ("%s QUIT%s" % [" + ".join(quits), "S" if quits.size() == 1 else ""]) if not quits.is_empty() \
+			else ("%s TAKES 5" % brk[0] if not brk.is_empty() else "")
+		end_btn.text = ("BURNS! TAP AGAIN\n" + other) if other != "" else "BURNS! TAP\nAGAIN TO END"
+		fit_button_text(end_btn, Vector2(176, 96), 24)
+		# Blitzo builds 151-153: the strip gets the words, each burning pan gets a ring now and a red
+		# "PLATE IT FIRST?" plate for as long as the confirm is armed (pan_warning, drawn in _draw_field).
+		for i in k.pans.size():
+			var bp: Dictionary = k.pans[i]
+			if not bp.is_empty() and bp.left <= 0 and bp.sat >= k.burn_limit(bp):
+				_fx_text(station_rect(i).get_center() - Vector2(0, 30), "PLATE IT FIRST?", UI.key("bad"), 30, 2.5)
+				_fx_ring(station_rect(i).get_center(), UI.key("bad"), 70.0)   # every pan that burns, not just the first (build 152)
+		get_node("/root/Audio").sfx("bad")
+		return
+	end_turn()
+
+
 func end_turn() -> void:
 	_cancel_gesture()
 	if not (paused or over or between):
@@ -887,8 +935,17 @@ func _grade_sheet(g: String, parts: Dictionary, read: String, st: Dictionary) ->
 		st.tips, st.get("bonus", 0), g], 24)
 	tl.name = "TipsLine"
 	sheet_box.add_child(tl)
-	_points_head = "%d POINTS: out %d, speed %d, pans %d%s%s" % [parts.total, parts.out, parts.speed, parts.pans,
-		", walks %d" % parts.walks if parts.walks != 0 else "", ", critic %+d" % parts.critic if parts.critic != 0 else ""]
+	# Dec 1 (Blitzo build 145): "out 60, speed 22, pans 15" read as unexplained numbers. Each part now
+	# says what earned it, with its maximum (SPEED = clock left when served). Two lines; one at LARGE/HUGE so the sheet still fits (GRADE FIT).
+	_points_head = ("%d/100 POINTS: " if float(_settings.text_scale()) > 1.2 else "%d OF 100 POINTS\n") % parts.total \
+		+ "SERVED %d/60, SPEED %d/25, NO BURNS %d/15%s%s" % [parts.out, parts.speed, parts.pans,
+		", WALKOUTS %+d" % parts.walks if parts.walks != 0 else "", ", CRITIC %+d" % parts.critic if parts.critic != 0 else ""]
+	var raw: int = parts.out + parts.speed + parts.pans + parts.walks + parts.critic
+	if raw != parts.total:   # Blitzo build 149: a critic +8 on a full service summed past the 100 the header said
+		if float(_settings.text_scale()) > 1.2:   # big text: a word on the header, no extra line (GRADE FIT)
+			_points_head = _points_head.replace(" POINTS: ", " POINTS (%s): " % ("MAX" if raw > parts.total else "MIN"))
+		else:
+			_points_head += " = %d, %s %d" % [raw, "MAX" if raw > parts.total else "MIN", parts.total]
 	_points_read = read
 	var why := UI.label("", 18, UI.DIM)
 	why.name = "Points"
@@ -1002,7 +1059,7 @@ var _shop_opened := false   # the SHOP button says NEW! until it's opened after 
 ## Spend banked tips on upgrades for the rest of tonight. Each one is bought once.
 func open_shop(welcome := false, bought := "", paid := 0) -> void:
 	_shop_opened = true
-	var box := UI.sheet(self, 500)
+	var box := UI.sheet(self, SHOP_W)
 	MenuArt.diner_sheet(box)
 	box.add_child(UI.label("KITCHEN SHOP", 30, UI.ACCENT))
 	var bank := UI.label("Bank: $%d. Upgrades do not add tables." % cash, 20, UI.DIM)
@@ -1013,6 +1070,9 @@ func open_shop(welcome := false, bought := "", paid := 0) -> void:
 		bank.text += "\nNext: %d tickets, %d cook%s. THIRD COOK helps." % [tickets_for(level), left, "" if left == 1 else "s"]
 	bank.name = "Bank"
 	bank.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	# Blitzo build 145/149: the panel jumped when the bank line turned into the 2-line BOUGHT stamp. Hold three
+	# lines (plus the stamp's border) either way.
+	bank.custom_minimum_size.y = _bank_height(bank)
 	if bought != "" and Upgrades.ALL.has(bought):   # build 135: say what the money bought, in the line you read first
 		bank.text = "BOUGHT: %s  -$%d\nBank: $%d" % [Upgrades.ALL[bought].name, paid, cash]
 		bank.add_theme_color_override("font_color", UI.key("good"))
@@ -1025,11 +1085,12 @@ func open_shop(welcome := false, bought := "", paid := 0) -> void:
 		bank.set_meta("bought", bought)
 		_stamp(bank)
 	box.add_child(bank)
-	if welcome:
-		var message := UI.label("WELCOME, JO!  •  JOINS THE NEXT SERVICE", 16, UI.key("good"))
-		message.name = "ShopWelcome"
-		message.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		box.add_child(message)
+	# Blitzo build 153: the WELCOME line only appeared after a THIRD COOK buy, so the panel grew and shifted.
+	# The row is always there (blank until then), so a buy never changes the panel's height.
+	var message := UI.label("WELCOME, JO!  •  JOINS THE NEXT SERVICE" if welcome else " ", 16, UI.key("good"))
+	message.name = "ShopWelcome"
+	message.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	box.add_child(message)
 	var owned: Array[String] = []
 	var listed: Array = Upgrades.shown(perks, level)
 	for id in Upgrades.ORDER:
@@ -1072,6 +1133,28 @@ func open_shop(welcome := false, bought := "", paid := 0) -> void:
 		if id == bought:   # the row that just turned OWNED stays in view
 			scroll.ensure_control_visible.call_deferred(b)
 	box.add_child(UI.button("DONE", func(): UI.close_sheet(box)))
+
+
+const SHOP_W := 500            # the shop sheet's width, shared by open_shop and _bank_height
+const SHOP_TEXT_INSET := 40.0  # sheet panel + diner frame margins: the bank label's wrap width is SHOP_W minus this
+
+
+## The shop's bank line height: the taller of the plain bank text and a BOUGHT stamp, wrapped at the sheet's
+## width at the current text size, so a buy never makes the panel jump (Blitzo builds 145-150, LARGE/HUGE too).
+func _bank_height(bank: Label) -> float:
+	var font: Font = bank.get_theme_font("font")
+	var fs := UI.font_size(20)
+	var plain := "Bank: $%d. Upgrades do not add tables." % cash
+	if level < 4:
+		plain += "\nCast iron S3; advanced kit S4." if level < 3 else "\nEntree tray, burners & safety net S4."
+	if not perks.has("temp"):
+		plain += "\nNext: %d tickets, %d cooks. THIRD COOK helps." % [tickets_for(level), 2]
+	var stamp := "BOUGHT: ENTREE TRAY  -$999\nBank: $9999"
+	var width := bank.size.x if bank.size.x > 0.0 else SHOP_W - SHOP_TEXT_INSET   # the live wrap width once laid out
+	var h := 0.0
+	for t in [plain, stamp, bank.text]:
+		h = maxf(h, font.get_multiline_string_size(t, HORIZONTAL_ALIGNMENT_CENTER, width, fs).y)
+	return h + 12.0
 
 
 func buy(id: String, box: VBoxContainer) -> void:
@@ -1334,6 +1417,7 @@ func tonight() -> void:
 	# Its own box, not sheet_box: a pause (back, focus-out) on top swaps sheet_box, and HEARD! must
 	# still close this card afterwards.
 	var box := UI.sheet(self)
+	(box.get_meta("sheet").get_child(0) as ColorRect).color = Color(0, 0, 0, 0.9)   # Dec 1 (Blitzo): the busy board showed through
 	MenuArt.diner_sheet(box)
 	twist_box = box
 	if is_finale(k.service):   # same rules as any service 6: the frame is what's new (finale rules wait for Duff)
@@ -1370,7 +1454,7 @@ func tonight() -> void:
 		head.name = "Twist"
 		box.add_child(head)
 		if k.event == "prep":
-			var explain := UI.label("PREP at the ticket’s ingredient station (1 AP; Prep Hand may be free). No pan or carrying. Then FIRE at the dish’s cooking station.", 24)
+			var explain := UI.label("PREP at the ticket’s ingredient station (1 AP; Prep Hand may be free). No pan or carrying. Then FIRE at the dish’s cooking station.", 20 if float(_settings.text_scale()) > 1.2 else 24)   # HUGE: at 24 HEARD! fell off a 360x640 screen (week_render, Dec 1)
 			explain.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			box.add_child(explain)
 		else:
@@ -1452,6 +1536,8 @@ var _coach_t := 0.0
 
 
 func _process(dt: float) -> void:
+	if is_instance_valid(note):
+		note.visible = not note.text.is_empty()   # its dark strip only while there's news on it
 	_tick_fx(dt)
 	_coach_t += dt
 	if _coach_t >= 0.25:
@@ -1724,6 +1810,20 @@ func guide_target() -> String:
 	return "ACT" if k.crew[sel].at == st else Kitchen.STATIONS[st]
 
 
+## What the rail says when no ticket is up (Blitzo build 153), or "" when it isn't empty.
+func rail_clear_text() -> String:
+	if k == null or service_ended() or not k.tickets.is_empty():
+		return ""
+	return "RAIL CLEAR: NEXT ORDER BELOW" if not k.incoming.is_empty() else "RAIL CLEAR: ALL ORDERS OUT"
+
+
+## The guided Monday's key to the two numbers it uses, shown under its step banner, or "".
+func guide_legend() -> String:
+	if guide_cue().is_empty():
+		return ""
+	return "KEY\nBLUE NUMBER\nON A COOK =\nMOVES LEFT\n\n2T = 2 TURNS\nTO COOK"
+
+
 ## Text names the exact next tap even without color; size follows the accessibility setting.
 func guide_cue() -> String:
 	var order := guide_order()
@@ -1914,6 +2014,7 @@ func dish_at(i: int, p: Vector2) -> int:
 
 const DISH_ROW0 := 46.0   # first dish row's top inside a ticket card (its text baseline is 20 lower)
 const DISH_ROW := 35.0
+const WIDE_CARD := 300.0  # a rail card at least this wide (landscape/desktop) puts dish + state on one line
 
 
 # Make more room for large ticket type without moving the cooks into the thumb buttons.
@@ -1969,6 +2070,19 @@ func fit_button_text(b: Button, bounds: Vector2, base: int) -> void:
 	while size > 8 and not button_text_fits(font, b.text, room, size):
 		size -= 1
 	b.add_theme_font_size_override("font_size", size)
+	if b == act_btn or b == end_btn:   # the two corner buttons fitted to 176x96 (Blitzo build 150: keep the scope narrow)
+		# Dec 1 (Blitzo build 149): a wrapped label grew the button (to 156) and it never shrank back once the
+		# font fit, so the action button covered the cook's STRESS plate. Snap it back to its fitted height.
+		_snap_height.call_deferred(b, bounds.y)   # deferred: the min-size cache updates after this frame
+
+
+func _snap_height(b: Button, h: float) -> void:
+	if not is_instance_valid(b):
+		return
+	var want := maxf(h, b.get_combined_minimum_size().y)
+	if absf(b.size.y - want) > 0.5:
+		b.offset_top = b.offset_bottom - want - 1.0   # a changed value so the size is recomputed with the new min
+		b.offset_top = b.offset_bottom - want
 
 
 func fit_rush_text() -> void:
@@ -1987,15 +2101,25 @@ func ticket_accessibility_layout(r: Rect2, t: Dictionary) -> Array:
 	for n in t.items.size():
 		var it: Dictionary = t.items[n]
 		var y: float = r.position.y + DISH_ROW0 + n * dish_row_height()
-		var title: String = it.dish + (" %dT" % dish_turns(t, it) if not service_ended() and it.state in ["wait", "cooking"] else "")
+		# Blitzo build 154: a pan that's up still read "SCAMPI 0T / COOKING" on its ticket. Up = no turns, PLATE.
+		var up: bool = it.state == "cooking" and dish_turns(t, it) <= 0
+		var title: String = it.dish + (" %dT" % dish_turns(t, it) if not service_ended() and it.state in ["wait", "cooking"] and not up else "")
 		# Build 135 (Blitzo: late tickets were hard to read): the station line gets more of the row and
 		# shorter words, so it fits a size you can read on a busy rail.
-		var sub: String = {"wait": Kitchen.station_of(it.dish), "cooking": "COOKING", "carried": "ON PASS", "served": "SERVED"}[it.state]
+		var sub: String = "UP: PLATE" if up else {"wait": Kitchen.station_of(it.dish), "cooking": "COOKING", "carried": "ON PASS", "served": "SERVED"}[it.state]
 		if it.state == "wait" and (it.has("needs") or (it.get("prepped", false) and Kitchen.PREP_FOR.has(it.dish))):
 			# Dec 1 (Duff): ingredient, its station and the dish's station on the card. Two lines: one won't
 			# fit a 122 px card above 8 px. The title carries where it fires; the line under it, the prep.
 			title += " >" + Kitchen.station_of(it.dish)
 			sub = ("%s: %s" % [Kitchen.prep_name(it), Kitchen.STATIONS[int(it.needs)]]) if it.has("needs") else "%s READY" % Kitchen.PREP_FOR[it.dish][1]
+		if r.size.x >= WIDE_CARD:
+			# Dec 1 (Blitzo build 145): on landscape/desktop a card is ~400 wide but the two stacked lines
+			# stayed 15/13. Side by side, each line gets the whole row height, so the text can grow.
+			var dish_w := (r.size.x - 18) * 0.58
+			var row_h := dish_row_height() - 2
+			lines.append(ticket_text_line("dish", title, Rect2(r.position.x + 6, y, dish_w, row_h), 22, n))
+			lines.append(ticket_text_line("state", sub, Rect2(r.position.x + 12 + dish_w, y, r.size.x - 18 - dish_w, row_h), 19, n))
+			continue
 		var title_h := 18.0 + rail_extra() / 6.0
 		lines.append(ticket_text_line("dish", title, Rect2(r.position.x + 6, y, r.size.x - 12, title_h), 15, n))
 		lines.append(ticket_text_line("state", sub, Rect2(r.position.x + 6, y + title_h, r.size.x - 12, dish_row_height() - title_h), 13, n))
@@ -2190,6 +2314,9 @@ func _end_gesture(id: int, p: Vector2) -> void:
 				_sync_guide_actor(false)
 				_undo = before
 				_after_move()
+				return
+		if _end_armed:   # a drag that moved nobody clears an armed END TURN confirm (Blitzo builds 150-151: only then,
+			_refresh_hud()   # and only the HUD: no save, no music, no guide step beyond what any refresh does)
 	elif short_tap:
 		if c >= 0 and not k.crew[c].out:
 			_select_cook(c)
@@ -2367,6 +2494,17 @@ func tap(p: Vector2) -> void:
 		_after_move()
 	else:
 		_too_far(i)
+
+
+## The picked cook's move at their own empty station, shown on it before any tap ("FIRE BELOW"), or "".
+## A station with a pan keeps its own UP!/PLATE NOW plate.
+func here_action_cue(i: int) -> String:
+	if k == null or service_ended() or sel < 0 or sel >= k.crew.size() or k.crew[sel].out or k.crew[sel].at != i:
+		return ""
+	if i < k.pans.size() and not k.pans[i].is_empty():
+		return ""
+	var a := k.action_here(sel, false)
+	return "" if a == "" or a == "RUSH" else "%s BELOW" % a
 
 
 ## A tap on the station the picked cook already stands at: never an action, never AP, but never silent.
@@ -2719,6 +2857,26 @@ func _draw_field(f: Control) -> void:
 	f.draw_string(font, Vector2(pad, y0 - 32), "OUT %d   WALKED %d/%d   TIPS $%d" % [k.served, mini(k.walked, lives_max), lives_max, k.tips],
 		HORIZONTAL_ALIGNMENT_LEFT, f.size.x - 20, UI.font_size(18), UI.key("bad") if k.walked >= lives_max - 1 else ink)
 	f.draw_string(font, Vector2(pad, y0 + 240 + rail_extra()), ("SWIPE %d–%d/%d" % [rail_off + 1, mini(rail_off + 4, k.tickets.size()), k.tickets.size()] if k.tickets.size() > 4 and not service_ended() else next_line(font, f.size.x - 20 - more_w)), HORIZONTAL_ALIGNMENT_LEFT, f.size.x - 20 - more_w, UI.font_size(18), ink)
+	if k.tickets.is_empty() and not service_ended():
+		# Blitzo build 153: an empty rail was just blank. Say so, and point at the NEXT line under it.
+		var rr := Rect2(ticket_rect(0).position, Vector2(ticket_rect(3).end.x - ticket_rect(0).position.x, 60))
+		_plate(f, rr)
+		var clear := rail_clear_text()
+		f.draw_string(font, rr.position + Vector2(0, 38), clear, HORIZONTAL_ALIGNMENT_CENTER, rr.size.x,
+			fit_scaled_text(font, clear, rr.size - Vector2(12, 8), 22), ink)
+	# Dec 1 (Blitzo build 145): the guided Monday never said what the moves badge and "2T" mean. A KEY card
+	# takes the last rail slot while it's empty (Monday has at most three tickets up).
+	var legend := guide_legend()
+	if not legend.is_empty() and rail_tickets().size() < 4:
+		var kr := ticket_rect(3)
+		f.draw_rect(kr, Color(0, 0, 0, 0.8))
+		f.draw_rect(kr, UI.key("warn"), false, 2.0)
+		var rows := legend.split("\n")
+		var row_h := minf(30.0, (kr.size.y - 12) / rows.size())
+		for n in rows.size():
+			var lfs := fit_scaled_text(font, rows[n], Vector2(kr.size.x - 10, row_h), 18 if n == 0 else 15)
+			f.draw_string(font, Vector2(kr.position.x, kr.position.y + 6 + n * row_h + (row_h - font.get_height(lfs)) / 2.0 + font.get_ascent(lfs)),
+				rows[n], HORIZONTAL_ALIGNMENT_CENTER, kr.size.x, lfs, UI.key("warn") if n == 0 else ink)
 	# Explicit step and tap: a dark strip, scaled text and a separate target outline.
 	var cue := guide_cue()
 	if cue.is_empty():
@@ -2758,6 +2916,14 @@ func _draw_field(f: Control) -> void:
 		f.draw_rect(r, UI.ACCENT if here or guided else Color("4a5878"), false, 4.0 if guided else (3.0 if here else 2.0))
 		_draw_fit(f, ART_STATIONS[i], Rect2(r.position + Vector2(6, 40), r.size - Vector2(12, 46)))
 		f.draw_string(font, r.position + Vector2(0, 30), Kitchen.STATIONS[i] + (" x2" if i < Kitchen.PASS_IX and k.batch_at(i) == 2 else ""), HORIZONTAL_ALIGNMENT_CENTER, r.size.x, UI.font_size(14), ink)
+		var here_cue := here_action_cue(i)
+		if not here_cue.is_empty():
+			# Dec 1 (Blitzo build 145): a tap on the cook's own station did nothing until the hint showed
+			# after it. Say where the move is before the tap: on the station, in words.
+			var hb := Rect2(r.position.x + 4, r.end.y - 38, r.size.x - 8, 30)
+			f.draw_rect(hb, UI.ACCENT)
+			f.draw_string(font, hb.position + Vector2(0, 21), here_cue, HORIZONTAL_ALIGNMENT_CENTER, hb.size.x,
+				fit_scaled_text(font, here_cue, hb.size - Vector2(6, 4), 15), UI.BG)
 		if i < k.pans.size() and not k.pans[i].is_empty():
 			var p: Dictionary = k.pans[i]
 			var up: bool = p.left <= 0
@@ -2975,7 +3141,26 @@ func _draw_field(f: Control) -> void:
 			f.draw_string(font, r.position + Vector2(0, r.size.y - 12), msg, HORIZONTAL_ALIGNMENT_CENTER, r.size.x, UI.font_size(14), col)
 		f.draw_line(cook_visual_pos(_press_cook), _drag_pos, UI.ACCENT, 3.0)
 	_draw_fox(f)
+	for i in k.pans.size():   # Blitzo build 153: the armed burn confirm's warning sits on each pan, drawn last
+		var pw := pan_warning(i)
+		if pw.is_empty():
+			continue
+		var sr := station_rect(i)
+		var wb := Rect2(sr.position.x + 2, sr.position.y + 38, sr.size.x - 4, 34)
+		f.draw_rect(wb, UI.key("bad"))
+		f.draw_rect(wb, Color.BLACK, false, 2.0)
+		var wfs := fit_scaled_text(font, pw, wb.size - Vector2(6, 4), 18)
+		f.draw_string(font, wb.position + Vector2(0, (wb.size.y - font.get_height(wfs)) / 2.0 + font.get_ascent(wfs)), pw,
+			HORIZONTAL_ALIGNMENT_CENTER, wb.size.x, wfs, Color.WHITE)
 	_draw_fx(f)
+
+
+## "PLATE IT FIRST?" on station i while the END TURN burn confirm is armed and its pan would burn, or "".
+func pan_warning(i: int) -> String:
+	if not _end_armed or k == null or i >= k.pans.size():
+		return ""
+	var p: Dictionary = k.pans[i]
+	return "PLATE IT FIRST?" if not p.is_empty() and p.left <= 0 and p.sat >= k.burn_limit(p) else ""
 
 
 var _fox_t0 := 0   # when the fox popped up (ms), for its pop-in
