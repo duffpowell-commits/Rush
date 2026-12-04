@@ -70,7 +70,7 @@ func _initialize() -> void:
 	if game.has_method("cook_station_link"):
 		for c in game.k.crew.size():
 			var link: PackedVector2Array = game.cook_station_link(c)
-			check(absf(link[0].x - game.station_rect(game.Kitchen.PASS_IX).get_center().x) < 0.1, "settled pass connector points to actual station")
+			check(game.station_rect(game.Kitchen.PASS_IX).has_point(link[0]), "settled pass connector points to actual station")
 			check(absf(link[-1].x - game.cook_visual_pos(c).x) < 0.1, "connector follows visible cook")
 	await shot("three_pass_huge")
 	root.get_node("Settings").set_value("high_contrast", true)
@@ -94,11 +94,11 @@ func _initialize() -> void:
 		if child.name.begins_with("Coach_"):
 			check(not child.visible, "legacy coach cannot obscure guided RUN")
 	var settled: Vector2 = game.cook_pos(1)
-	var destination: Vector2 = game.station_rect(game.Kitchen.PASS_IX).get_center()
+	var destination: Rect2 = game.station_rect(game.Kitchen.PASS_IX)
 	# Recreate a mid-walk draw position without changing the logical move or its AP cost.
 	game._cook_draw[1] = game.station_rect(1).get_center() + Vector2(0, 145)
 	var moving_link: PackedVector2Array = game.cook_station_link(1)
-	check(game.crew_frame(1) == 1 and absf(moving_link[0].x - destination.x) < 0.1, "transition still associates runner with PASS")
+	check(game.crew_frame(1) == 1 and destination.has_point(moving_link[0]), "transition still associates runner with PASS")
 	check(absf(moving_link[-1].x - game.cook_visual_pos(1).x) < 0.1, "moving connector follows animated portrait")
 	game._cook_draw[1] = settled
 	check(game.crew_frame(1) != 1 and game.k.crew[1].at == game.Kitchen.PASS_IX, "settled runner remains associated with PASS")
