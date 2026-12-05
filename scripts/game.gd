@@ -79,6 +79,7 @@ var _fresh_turn := false     # END TURN's news is on the status line until the f
 var _steam_t := 0.0          # time since the last steam redraw
 var _flinch := {}            # cook -> msec until their burn flinch ends
 var _crew_action := {}       # cook -> [action, animation expiry]
+var _settled_station := {}   # visual station reached by each portrait
 var _cook_draw := {}         # cook -> where they're drawn: they walk there instead of jumping (8.5 pass)
 var _guide_pick_tid := 0
 var _guide_pick_ix := -1
@@ -528,6 +529,7 @@ func _new_service() -> void:
 	_guide_pick_ix = -1
 	_cancel_gesture()
 	_crew_action.clear()
+	_settled_station.clear()
 	_cook_draw = {}   # a new service starts with everyone at their spot, not sliding from last service's
 	rail_off = 0
 	_stress_turn = -1   # hint timers count this service's turns
@@ -683,6 +685,8 @@ func _tick_fx(dt: float) -> void:
 			else:
 				_cook_draw[c] = at.move_toward(to, maxf(900.0 * dt, at.distance_to(to) * 12.0 * dt))
 				walking = true
+			if not cook_moving(c):
+				_settled_station[c] = k.crew[c].at
 		_steam_t += dt
 		var moving := false
 		if not _settings.get_value("low_graphics") and not (over or between):
@@ -2191,18 +2195,26 @@ func cook_pos(c: int) -> Vector2:
 
 ## Each cook has a separate anchor within the assigned station, even at a crowded PASS.
 ## Stagger the horizontal lanes so branches to displaced portraits do not hide one another.
-func cook_station_link(c: int) -> PackedVector2Array:
-	var r := station_rect(k.crew[c].at)
+func displayed_station(c: int) -> int:
+	if cook_moving(c):
+		return _settled_station.get(c, k.crew[c].at)
+	return k.crew[c].at
+
+
+func cook_station_link(c: int, destination := false) -> PackedVector2Array:
+	var station: int = k.crew[c].at if destination else displayed_station(c)
+	var r := station_rect(station)
 	var pos := cook_visual_pos(c)
 	var members: Array[int] = []
 	for i in k.crew.size():
-		if not k.crew[i].out and k.crew[i].at == k.crew[c].at:
+		var assigned: int = k.crew[i].at if destination else displayed_station(i)
+		if not k.crew[i].out and assigned == station:
 			members.append(i)
 	var rank := members.find(c)
 	var spacing := minf(28.0, (r.size.x - 24.0) / maxf(1.0, members.size() - 1))
 	var anchor := r.get_center().x + (rank - (members.size() - 1) / 2.0) * spacing
 	var joint := r.end.y + 4.0 + rank * 10.0
-	return PackedVector2Array([Vector2(anchor, r.end.y - 5.0),
+	return PackedVector2Array([Vector2(anchor, r.end.y),
 		Vector2(anchor, joint), Vector2(pos.x, joint), Vector2(pos.x, pos.y - 40.0)])
 
 
@@ -2618,6 +2630,7 @@ func undo() -> void:
 	_undo = {}
 	_undo_used = true
 	_cook_draw = {}
+	_settled_station.clear()
 	_crew_action.clear()
 	get_node("/root/Audio").sfx("click", 0.8)
 	get_node("/root/Subs").cue("[Undo click]")
@@ -3045,6 +3058,14 @@ func _draw_field(f: Control) -> void:
 			f.draw_string(font, chip.position + Vector2(0, 31), wl, HORIZONTAL_ALIGNMENT_CENTER, chip.size.x, UI.font_size(13), tone_c)
 			if why != "":
 				f.draw_string(font, chip.position + Vector2(0, 47), why, HORIZONTAL_ALIGNMENT_CENTER, chip.size.x, UI.font_size(why_fs), ink)
+	# The pending route stays in the gutter below the station action bars.
+	for c in k.crew.size():
+		if k.crew[c].out or displayed_station(c) == k.crew[c].at:
+			continue
+		var route := cook_station_link(c, true)
+		for j in range(1, route.size()):
+			if route[j-1].distance_to(route[j]) > 0.1:
+				f.draw_dashed_line(route[j-1], route[j], cook_link_color(c), 5.0, 10.0, true, true)
 	# Draw all dark outlines first, then distinct, thicker branches. Each anchor
 	# gets its cook's initial; a shared station remains readable without colour.
 	for c in k.crew.size():
@@ -3145,7 +3166,7 @@ func _draw_field(f: Control) -> void:
 	for c in k.crew.size():
 		if k.crew[c].out:
 			continue
-		var at := cook_station_link(c)[0]
+		var at := cook_station_link(c)[0] + Vector2.DOWN * 3.0
 		var initial := String(k.crew[c].name).left(1)
 		var fs := mini(UI.font_size(16), 21)
 		f.draw_circle(at, 12.0, Color.BLACK)

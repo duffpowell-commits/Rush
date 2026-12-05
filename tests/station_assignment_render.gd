@@ -59,6 +59,8 @@ func _initialize() -> void:
 					colors.append(color)
 			await shot("%d_busy_pass_%s" % [count, mode])
 			check(game.k.to_dict() == state, "render-only assignment geometry")
+		if count == 3 and not baseline:
+			await check_walk(settings)
 		for c in count:
 			game.k.crew[c].at = c
 		game._cook_draw.clear()
@@ -69,6 +71,33 @@ func _initialize() -> void:
 		await shot("%d_split_normal" % count)
 	print("STATION ASSIGNMENT PASS" if failures == 0 else "STATION ASSIGNMENT FAIL %d" % failures)
 	quit(0 if failures == 0 else 1)
+
+## Hold the drawing clock to capture a real station tap before the portrait arrives.
+func check_walk(settings: Node) -> void:
+	game.set_process(false)
+	for mode in ["normal", "contrast", "large", "contrast_large"]:
+		settings.set_value("low_graphics", false)
+		settings.set_value("high_contrast", mode.begins_with("contrast"))
+		settings.set_value("text_size", 2 if mode.ends_with("large") else 1)
+		game.k.crew[0].at = 0
+		game.k.crew[0].ap = game.k.move_cost(0, 1)
+		game.sel = 0
+		game._cook_draw.clear()
+		game._tick_fx(0.0)
+		game.tap(game.station_rect(1).get_center())
+		check(game.k.crew[0].at == 1 and game.k.crew[0].ap == 0, "walk spends its normal cost")
+		check(game.displayed_station(0) == 0, "solid link remains at origin during walk")
+		check(game.station_rect(1).grow(1).has_point(game.cook_station_link(0, true)[0]), "pending route leads to destination")
+		await shot("walk_pending_" + mode)
+		var state: Dictionary = game.k.to_dict()
+		for frame in 90:
+			game._tick_fx(1.0 / 60.0)
+		check(game.displayed_station(0) == 1 and not game.cook_moving(0), "solid link settles at destination")
+		check(game.k.to_dict() == state, "arrival changes drawing only")
+		await shot("walk_arrived_" + mode)
+	game.set_process(true)
+	settings.set_value("low_graphics", true)
+
 
 func check(ok: bool, label: String) -> void:
 	if not ok:

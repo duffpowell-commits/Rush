@@ -1,3 +1,9 @@
+# Dec 5 — T-027 pending walk
+
+Candidate based on frozen #63 at `fe1daef75548d67b4b60e76fda21aa29664242e0`. The solid link and initial follow the last station the portrait reached. During transit, a dashed link marks the destination. The existing movement model still decides when moves cost AP and when actions become available.
+
+The [390×780 Godot captures](renders/pending-walk/) pair pending and arrived frames at normal and large text sizes, with high contrast off and on. The fixture taps FRY from GRILL with the last available move and two other cooks at a busy PASS. It holds the drawing clock for the pending frame and advances the existing animation for arrival. Independent normal-input phone-size review is pending.
+
 # Dec 3 — Station assignment readability (draft, Codex)
 
 - Parent: owner-accepted main `5234059b00df89de56a8311ea54ad9805c88b5b8`. Scope: drawing only, not a gameplay change.
