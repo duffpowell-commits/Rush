@@ -79,30 +79,103 @@ func check_walk(settings: Node) -> void:
 		settings.set_value("low_graphics", false)
 		settings.set_value("high_contrast", mode.begins_with("contrast"))
 		settings.set_value("text_size", 2 if mode.ends_with("large") else 1)
+		game.k.crew[1].at = 1
+		game.k.crew[2].at = game.Kitchen.PASS_IX
+		var target: int = game.Kitchen.PASS_IX
 		game.k.crew[0].at = 0
-		game.k.crew[0].ap = game.k.move_cost(0, 1)
+		game.k.crew[0].ap = game.k.move_cost(0, target)
 		game.sel = 0
 		game._cook_draw.clear()
 		game._tick_fx(0.0)
-		game.tap(game.station_rect(1).get_center())
-		check(game.k.crew[0].at == 1 and game.k.crew[0].ap == 0, "walk spends its normal cost")
+		game.tap(game.station_rect(target).get_center())
+		check(game.k.crew[0].at == target and game.k.crew[0].ap == 0, "walk spends its normal cost")
 		check(game.displayed_station(0) == 0, "solid link remains at origin during walk")
 		check(on_bottom_edge(game.station_rect(0), game.cook_station_link(0)[0]), "solid route starts at origin")
-		check(on_bottom_edge(game.station_rect(1), game.cook_station_link(0, true)[0]), "pending route leads to destination")
+		check(on_bottom_edge(game.station_rect(target), game.cook_station_link(0, true)[0]), "pending route leads to destination")
 		var pending := game.cook_station_link(0, true) as PackedVector2Array
-		check(pending[1].y - pending[0].y >= 20.0, "pending lane clears the station initials")
+		check(pending.size() == 4 and pending[1].y == pending[2].y and pending[0].x == pending[1].x and pending[2].x == pending[3].x, "one uninterrupted horizontal route between two end caps")
+		check(pending[3] == game.cook_station_link(0)[0], "pending path ends at current assignment")
+		check(pending[0].y - pending[1].y == 5, "dash stroke stays inside unused footer strip")
+		for other in [1, 2]:
+			var badge: Vector2 = game.cook_station_link(other)[0] + Vector2.DOWN * 13
+			for j in range(1, pending.size()):
+				check(Geometry2D.get_closest_point_to_segment(badge, pending[j-1], pending[j]).distance_to(badge) > 16, "entire route clears foreign initial including shared PASS")
+			var portrait: Vector2 = game.cook_visual_pos(other)
+			check(pending[1].y + 2 < portrait.y - 60, "horizontal route clears portrait and raised AP badge")
+		check_pass_layout(target)
+		await shot("three_plates_" + mode)
+		check_rendered_route_and_urgency(pending, target)
 		var font := ThemeDB.fallback_font
-		check(game.walk_chip_text(font, 0, 1, 180).contains("COMING"), "destination chip describes a walk in progress")
+		check(game.walk_chip_text(font, 0, target, 180).contains("COMING"), "destination chip describes a walk in progress")
 		await shot("walk_pending_" + mode)
 		var state: Dictionary = game.k.to_dict()
 		for frame in 90:
 			game._tick_fx(1.0 / 60.0)
-		check(game.displayed_station(0) == 1 and not game.cook_moving(0), "solid link settles at destination")
+		check(game.displayed_station(0) == target and not game.cook_moving(0), "solid link settles at destination")
 		check(game.k.to_dict() == state, "arrival changes drawing only")
-		check(game.walk_chip_text(font, 0, 1, 180).contains("HERE"), "destination chip settles with the portrait")
+		check(game.walk_chip_text(font, 0, target, 180).contains("HERE"), "destination chip settles with the portrait")
 		await shot("walk_arrived_" + mode)
 	game.set_process(true)
 	settings.set_value("low_graphics", true)
+
+
+func check_pass_layout(target: int) -> void:
+	game.k.tickets = []
+	game.k.window = []
+	for time in [1, 2, 3]:
+		var ticket := {"id": 900 + time, "table": 10 + time, "time": time, "t0": 8, "big": false,
+			"items": [{"dish": "BURGER", "state": "wait"}]}
+		game.k.tickets.append(ticket)
+		game.k.window.append({"tid": ticket.id, "dish": "BURGER"})
+		check(game.pass_table_label(ticket) == ["!T11", "!T12", "T13"][time-1], "urgent marker threshold at one, two and three turns")
+	game.k.pans[0] = {"dish": "BURGER", "left": 3, "sat": 0, "by": 0}
+	var pan: Rect2 = game.station_rect(0)
+	check(game.occupied_status(0).contains("SAME"), "two-line queue and busy pan fixture")
+	var food: Rect2 = game.pan_food_circle(pan, pan.position.y + 37 + 30)
+	check(food.size.x * 0.78 >= 26 and food.position.y >= pan.position.y + 67 and food.end.y <= pan.end.y - 38, "busy pan dish art keeps 26 logical pixels and clears both labels")
+	var station: Rect2 = game.station_rect(target)
+	for has_action in [true, false]:
+		var rows: Array[Rect2] = game.pass_rows(station, has_action)
+		for row in rows:
+			check(station.encloses(row) and row.size.y >= 14, "PASS art, ID and RUN rows remain readable inside station")
+		check(rows[0].end.y <= rows[1].position.y and rows[1].end.y <= rows[2].position.y, "PASS rows do not overlap")
+		var slot: float = rows[1].size.x / 3
+		var font := ThemeDB.fallback_font
+		var fs: int = game.fit_scaled_text(font, "!T12", Vector2(slot - 2, rows[1].size.y), 12)
+		check(fs >= 9 and font.get_string_size("!T12", HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x <= slot - 2, "urgent ID fits one of three slots")
+
+
+func check_rendered_route_and_urgency(route: PackedVector2Array, target: int) -> void:
+	var image := root.get_texture().get_image()
+	var tr: Transform2D = root.get_final_transform() * game.field.get_global_transform()
+	var left := Vector2i(tr * route[2])
+	var right := Vector2i(tr * route[1])
+	var color: Color = game.cook_link_color(0)
+	var gap := 0
+	var longest := 0
+	for x in range(left.x, right.x + 1):
+		var visible := false
+		for y in range(left.y - 1, left.y + 2):
+			if color_distance(image.get_pixel(x, y), color) < 0.18:
+				visible = true
+		gap = 0 if visible else gap + 1
+		longest = maxi(longest, gap)
+	check(longest <= ceili(12 * tr.x.length()), "rendered dash gap stays bounded past both foreign cooks")
+	var row: Rect2 = game.pass_rows(game.station_rect(target), not game.here_action_cue(target).is_empty())[1]
+	var slot := row.size.x / 3
+	for i in 3:
+		var start := Vector2i(tr * (row.position + Vector2.RIGHT * (i * slot)))
+		var finish := Vector2i(tr * (row.end - Vector2.RIGHT * ((2-i) * slot)))
+		var urgent_pixels := 0
+		for y in range(start.y + 1, finish.y):
+			for x in range(start.x + 1, finish.x):
+				if color_distance(image.get_pixel(x, y), game.UI.key("bad")) < 0.2:
+					urgent_pixels += 1
+		check((urgent_pixels > 0) == (i < 2), "rendered urgency colour matches the ticket threshold")
+
+
+func color_distance(first: Color, second: Color) -> float:
+	return Vector3(first.r, first.g, first.b).distance_to(Vector3(second.r, second.g, second.b))
 
 
 func on_bottom_edge(station: Rect2, anchor: Vector2) -> bool:

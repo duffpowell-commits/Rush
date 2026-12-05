@@ -2215,39 +2215,47 @@ func cook_station_link(c: int, destination := false) -> PackedVector2Array:
 	var rank := members.find(c)
 	var spacing := minf(28.0, (r.size.x - 24.0) / maxf(1.0, members.size() - 1))
 	var anchor := r.get_center().x + (rank - (members.size() - 1) / 2.0) * spacing
-	var joint := r.end.y + (22.0 if destination else 4.0) + rank * 10.0
+	if destination:
+		# Route station-to-station in the unused strip below every action label.
+		# Use the near corner so a cook already at the destination keeps its own initial.
+		var origin := cook_station_link(c)[0]
+		var corner := r.position.x + 6.0 if origin.x < anchor else r.end.x - 6.0
+		var lane := r.end.y - 5.0
+		return PackedVector2Array([Vector2(corner, r.end.y), Vector2(corner, lane),
+			Vector2(origin.x, lane), origin])
+	var joint := r.end.y + 4.0 + rank * 10.0
 	return PackedVector2Array([Vector2(anchor, r.end.y),
 		Vector2(anchor, joint), Vector2(pos.x, joint), Vector2(pos.x, pos.y - 40.0)])
 
 
-## Leave a break wherever a dash would touch a different cook or their station initial.
 func _draw_pending_route(f: Control, c: int) -> void:
-	var blockers: Array[Rect2] = []
-	for other in k.crew.size():
-		if other == c or k.crew[other].out:
-			continue
-		var initial := cook_station_link(other)[0] + Vector2.DOWN * 3.0
-		blockers.append(Rect2(initial - Vector2(17, 17), Vector2(34, 34)))
-		# Portrait, selection ring and raised AP badge, including the stroke clearance.
-		blockers.append(Rect2(cook_visual_pos(other) - Vector2(47, 64), Vector2(99, 117)))
 	var route := cook_station_link(c, true)
-	for j in range(1, route.size()):
-		var a := route[j - 1]
-		var length := a.distance_to(route[j])
-		var dir := a.direction_to(route[j])
-		var offset := 0.0
-		while offset < length:
-			var start := a + dir * offset
-			var finish := a + dir * minf(offset + 10.0, length)
-			var bounds := Rect2(start, finish - start).abs().grow(0.01)
-			var clear := true
-			for blocker in blockers:
-				if bounds.intersects(blocker):
-					clear = false
-					break
-			if clear:
-				f.draw_line(start, finish, cook_link_color(c), 5.0, true)
-			offset += 18.0
+	f.draw_line(route[0], route[1], cook_link_color(c), 4.0)
+	f.draw_dashed_line(route[1], route[2], cook_link_color(c), 4.0, 9.0, true, true)
+	f.draw_line(route[2], route[3], cook_link_color(c), 4.0)
+
+
+func pass_table_label(ticket: Dictionary) -> String:
+	return ("!T%d" if ticket.time <= 2 else "T%d") % ticket.table
+
+
+func pan_food_circle(r: Rect2, status_bottom: float) -> Rect2:
+	var bottom := r.end.y - 38.0
+	var radius := minf((bottom - status_bottom) / 2.0 - 2.0, 36.0)
+	var center := Vector2(r.get_center().x, (status_bottom + bottom) / 2.0)
+	return Rect2(center - Vector2.ONE * radius, Vector2.ONE * radius * 2.0)
+
+
+func pass_rows(r: Rect2, has_action: bool) -> Array[Rect2]:
+	# The selected station never has a third walk-cost line. Other stations
+	# reserve that header line but have no action button at their foot.
+	var top := r.position.y + (40.0 if has_action else 56.0)
+	var bottom := r.end.y - (38.0 if has_action else 10.0)
+	var cell := minf(16.0, floorf((bottom - top) / 3.0))
+	var art := Rect2(r.position.x + 4, top, r.size.x - 8, cell)
+	var ids := Rect2(art.position + Vector2.DOWN * cell, art.size)
+	var summary := Rect2(ids.position + Vector2.DOWN * cell, Vector2(ids.size.x, minf(25, bottom - ids.end.y)))
+	return [art, ids, summary]
 
 
 func cook_link_color(c: int) -> Color:
@@ -2992,10 +3000,12 @@ func _draw_field(f: Control) -> void:
 			var lines := status.split(" (")
 			if lines.size() > 1:
 				lines[1] = lines[1].trim_suffix(")")
-			var status_box := Rect2(r.position.x + 3, r.position.y + 37, r.size.x - 6, 19.0 * lines.size())
-			var food_bottom := r.end.y - 38.0
-			var radius := clampf((food_bottom - status_box.end.y) / 2.0 - 2.0, 6.0, 36.0)
-			var pc := Vector2(r.get_center().x, (status_box.end.y + food_bottom) / 2.0)
+			if r.size.y < 140 and lines.size() > 1:
+				lines = PackedStringArray([" / ".join(lines)])
+			var status_box := Rect2(r.position.x + 3, r.position.y + 37, r.size.x - 6, 15.0 * lines.size())
+			var food := pan_food_circle(r, status_box.end.y)
+			var radius := food.size.x / 2.0
+			var pc := food.get_center()
 			if not low:   # steam over a cooking pan, flame-flicker on one about to burn: the line is alive
 				var tt := Time.get_ticks_msec() / 1000.0
 				for w in 3:
@@ -3032,10 +3042,8 @@ func _draw_field(f: Control) -> void:
 				HORIZONTAL_ALIGNMENT_CENTER, r.size.x, UI.font_size(fs), ink)
 			f.draw_rect(status_box, Color(0.03, 0.04, 0.06, 0.94))
 			for line in lines.size():
-				var status_fs := mini(UI.font_size(15), 17)
-				while status_fs > 10 and font.get_string_size(lines[line], HORIZONTAL_ALIGNMENT_LEFT, -1, status_fs).x > status_box.size.x - 4:
-					status_fs -= 1
-				f.draw_string(font, status_box.position + Vector2(0, 15 + 19 * line), lines[line], HORIZONTAL_ALIGNMENT_CENTER, status_box.size.x, status_fs, ink)
+				var status_fs := fit_scaled_text(font, lines[line], Vector2(status_box.size.x - 4, 15), 15)
+				f.draw_string(font, status_box.position + Vector2(0, font.get_ascent(status_fs) + 15 * line), lines[line], HORIZONTAL_ALIGNMENT_CENTER, status_box.size.x, status_fs, ink)
 		elif i < k.pans.size():
 			var waiting := waiting_at(i)
 			if waiting > 0 and not manned(i):   # 8.5 plan #3: dishes waiting and no cook here: red, and the frame throbs
@@ -3051,21 +3059,25 @@ func _draw_field(f: Control) -> void:
 					HORIZONTAL_ALIGNMENT_CENTER, r.size.x, UI.font_size(17), UI.key("warn"))
 		elif i == Kitchen.PASS_IX:
 			var count := mini(k.window.size(), 3)
-			var top := r.position.y + 54.0
-			var cell_h := minf(16.0, (r.end.y - 38 - top) / 3.0)
-			var row := Rect2(r.position.x + 4, top, r.size.x - 8, cell_h * 2)
+			var rows := pass_rows(r, not here_cue.is_empty())
+			var row := rows[0]
+			var top := row.position.y
+			var cell_h := row.size.y
 			for w in count:
 				var slot := row.size.x / count
 				var x := row.position.x + slot * w
 				var wt := k.ticket(k.window[w].tid)
 				_draw_fit(f, ART_DISHES[k.window[w].dish], Rect2(x, top, slot, cell_h))
 				if not wt.is_empty():
-					var id_text := "T%d" % wt.table
+					var id_text := pass_table_label(wt)
 					var fs := fit_scaled_text(font, id_text, Vector2(slot - 2, cell_h), 12)
 					f.draw_rect(Rect2(x, top + cell_h, slot, cell_h), Color.BLACK)
-					f.draw_string(font, Vector2(x, top + cell_h + font.get_ascent(fs)), id_text, HORIZONTAL_ALIGNMENT_CENTER, slot, fs, ink)
+					var hot: bool = wt.time <= 2
+					if hot:
+						f.draw_rect(Rect2(x + 3, rows[1].end.y - 2, slot - 6, 2), UI.key("bad"))
+					f.draw_string(font, Vector2(x, top + cell_h + font.get_ascent(fs)), id_text, HORIZONTAL_ALIGNMENT_CENTER, slot, fs, UI.key("bad") if hot else ink)
 			var up := "%d TO RUN" % k.window.size() if count > 0 else "RUN HERE"
-			var run_box := Rect2(row.position.x, row.end.y, row.size.x, minf(25.0, r.end.y - 38 - row.end.y))
+			var run_box := rows[2]
 			var fs := fit_scaled_text(font, up, run_box.size - Vector2(4, 1), 15)
 			f.draw_rect(run_box, Color.BLACK)
 			f.draw_string(font, run_box.position + Vector2(0, (run_box.size.y - font.get_height(fs)) / 2 + font.get_ascent(fs)), up, HORIZONTAL_ALIGNMENT_CENTER, run_box.size.x, fs, ink)
@@ -3099,11 +3111,6 @@ func _draw_field(f: Control) -> void:
 			f.draw_string(font, chip.position + Vector2(0, 31), wl, HORIZONTAL_ALIGNMENT_CENTER, chip.size.x, UI.font_size(13), tone_c)
 			if why != "":
 				f.draw_string(font, chip.position + Vector2(0, 47), why, HORIZONTAL_ALIGNMENT_CENTER, chip.size.x, UI.font_size(why_fs), ink)
-	# The pending route stays in the gutter below the station action bars.
-	for c in k.crew.size():
-		if k.crew[c].out or displayed_station(c) == k.crew[c].at:
-			continue
-		_draw_pending_route(f, c)
 	# Draw all dark outlines first, then distinct, thicker branches. Each anchor
 	# gets its cook's initial; a shared station remains readable without colour.
 	for c in k.crew.size():
@@ -3112,6 +3119,11 @@ func _draw_field(f: Control) -> void:
 	for c in k.crew.size():
 		if not k.crew[c].out:
 			f.draw_polyline(cook_station_link(c), cook_link_color(c), 7.0, true)
+	# The pending route stays in the clear strip between action labels and station initials.
+	for c in k.crew.size():
+		if k.crew[c].out or displayed_station(c) == k.crew[c].at:
+			continue
+		_draw_pending_route(f, c)
 	# --- crew
 	for c in k.crew.size():
 		var cr: Dictionary = k.crew[c]
@@ -3204,7 +3216,7 @@ func _draw_field(f: Control) -> void:
 	for c in k.crew.size():
 		if k.crew[c].out:
 			continue
-		var at := cook_station_link(c)[0] + Vector2.DOWN * 3.0
+		var at := cook_station_link(c)[0] + Vector2.DOWN * 13.0
 		var initial := String(k.crew[c].name).left(1)
 		var fs := mini(UI.font_size(16), 21)
 		f.draw_circle(at, 12.0, Color.BLACK)
