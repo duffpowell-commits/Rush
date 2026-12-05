@@ -2763,7 +2763,7 @@ func stress_after(c: int, as_acted := false, emptied := -1) -> int:
 	return s + (1 if red else 0) + (1 if k.heat_turn() else 0) if (cr.acted or as_acted) else maxi(0, s - k.rest_recovery(c))
 
 
-## The NEXT bar in plain words ("NEXT: 2 dishes in 3 min"), as many as fit the width.
+## Prefer full wording; compact the same ordered arrivals when space is tight.
 func next_line(font: Font, width: float) -> String:
 	if service_ended():
 		return "SERVICE ENDED"
@@ -2771,15 +2771,14 @@ func next_line(font: Font, width: float) -> String:
 	if pv.is_empty():
 		return "NEXT: no more tickets"
 	var parts: Array[String] = []
+	var compact: Array[String] = []
 	for v in pv:
 		var n: int = v.ticket.items.size()
 		var what := "BIG table" if v.ticket.big else ("1 dish" if n == 1 else "%d dishes" % n)
 		parts.append("%s in %d min" % [what, v["in"]])
-	for cnt in range(parts.size(), 0, -1):
-		var line := "NEXT: " + ", ".join(parts.slice(0, cnt))
-		if cnt == 1 or font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, UI.font_size(18)).x <= width:
-			return line
-	return ""
+		compact.append("%s %dm" % [what, v["in"]])
+	var full := "NEXT: " + ", ".join(parts)
+	return _fit(font, full, "NEXT: " + " · ".join(compact), width, 18)
 
 
 ## A dark plate behind text that sits on art.
