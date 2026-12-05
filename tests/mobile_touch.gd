@@ -70,7 +70,7 @@ func _initialize() -> void:
 	if game.has_method("cook_station_link"):
 		for c in game.k.crew.size():
 			var link: PackedVector2Array = game.cook_station_link(c)
-			check(game.station_rect(game.Kitchen.PASS_IX).has_point(link[0]), "settled pass connector points to actual station")
+			check(on_bottom_edge(game.station_rect(game.Kitchen.PASS_IX), link[0]), "settled pass connector points to actual station")
 			check(absf(link[-1].x - game.cook_visual_pos(c).x) < 0.1, "connector follows visible cook")
 	await shot("three_pass_huge")
 	root.get_node("Settings").set_value("high_contrast", true)
@@ -98,7 +98,7 @@ func _initialize() -> void:
 	# Recreate a mid-walk draw position without changing the logical move or its AP cost.
 	game._cook_draw[1] = game.station_rect(1).get_center() + Vector2(0, 145)
 	var moving_link: PackedVector2Array = game.cook_station_link(1)
-	check(game.crew_frame(1) == 1 and destination.has_point(moving_link[0]), "transition still associates runner with PASS")
+	check(game.crew_frame(1) == 1 and on_bottom_edge(destination, moving_link[0]), "transition still associates runner with PASS")
 	check(absf(moving_link[-1].x - game.cook_visual_pos(1).x) < 0.1, "moving connector follows animated portrait")
 	game._cook_draw[1] = settled
 	check(game.crew_frame(1) != 1 and game.k.crew[1].at == game.Kitchen.PASS_IX, "settled runner remains associated with PASS")
@@ -196,6 +196,10 @@ func _initialize() -> void:
 		check(subs.showing().is_empty() and game.burn_warning.visible, mode + " captions optional; warning stays")
 	print("MOBILE TOUCH PASS %s" % str(root.size) if failures == 0 else "MOBILE TOUCH FAIL %d" % failures)
 	quit(0 if failures == 0 else 1)
+
+
+func on_bottom_edge(station: Rect2, anchor: Vector2) -> bool:
+	return anchor.x >= station.position.x and anchor.x <= station.end.x and absf(anchor.y - station.end.y) <= 0.01
 
 
 func check(ok: bool, label: String) -> void:
