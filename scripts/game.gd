@@ -1631,6 +1631,8 @@ func walk_reason(c: int, i: int) -> String:
 func walk_chip_text(font: Font, c: int, i: int, width: float) -> String:
 	var cr: Dictionary = k.crew[c]
 	if i == cr.at:
+		if displayed_station(c) != i:
+			return _fit(font, "%s COMING" % cr.name, "COMING", width, 13)
 		return _fit(font, "%s HERE" % cr.name, "HERE", width, 13)
 	var cost: int = k.move_cost(c, i)
 	if cost > cr.ap:
@@ -2213,9 +2215,39 @@ func cook_station_link(c: int, destination := false) -> PackedVector2Array:
 	var rank := members.find(c)
 	var spacing := minf(28.0, (r.size.x - 24.0) / maxf(1.0, members.size() - 1))
 	var anchor := r.get_center().x + (rank - (members.size() - 1) / 2.0) * spacing
-	var joint := r.end.y + 4.0 + rank * 10.0
+	var joint := r.end.y + (22.0 if destination else 4.0) + rank * 10.0
 	return PackedVector2Array([Vector2(anchor, r.end.y),
 		Vector2(anchor, joint), Vector2(pos.x, joint), Vector2(pos.x, pos.y - 40.0)])
+
+
+## Leave a break wherever a dash would touch a different cook or their station initial.
+func _draw_pending_route(f: Control, c: int) -> void:
+	var blockers: Array[Rect2] = []
+	for other in k.crew.size():
+		if other == c or k.crew[other].out:
+			continue
+		var initial := cook_station_link(other)[0] + Vector2.DOWN * 3.0
+		blockers.append(Rect2(initial - Vector2(17, 17), Vector2(34, 34)))
+		# Portrait, selection ring and raised AP badge, including the stroke clearance.
+		blockers.append(Rect2(cook_visual_pos(other) - Vector2(47, 64), Vector2(99, 117)))
+	var route := cook_station_link(c, true)
+	for j in range(1, route.size()):
+		var a := route[j - 1]
+		var length := a.distance_to(route[j])
+		var dir := a.direction_to(route[j])
+		var offset := 0.0
+		while offset < length:
+			var start := a + dir * offset
+			var finish := a + dir * minf(offset + 10.0, length)
+			var bounds := Rect2(start, finish - start).abs().grow(0.01)
+			var clear := true
+			for blocker in blockers:
+				if bounds.intersects(blocker):
+					clear = false
+					break
+			if clear:
+				f.draw_line(start, finish, cook_link_color(c), 5.0, true)
+			offset += 18.0
 
 
 func cook_link_color(c: int) -> Color:
@@ -2956,7 +2988,14 @@ func _draw_field(f: Control) -> void:
 			var tone := ("bad" if burning else "warn") if up else "info"
 			if not low and up:
 				f.draw_circle(r.get_center() + Vector2(0, 20), 46.0, Color(UI.key(tone), 0.2))
-			var pc := r.get_center() + Vector2(0, 8)
+			var status := occupied_status(i)
+			var lines := status.split(" (")
+			if lines.size() > 1:
+				lines[1] = lines[1].trim_suffix(")")
+			var status_box := Rect2(r.position.x + 3, r.position.y + 37, r.size.x - 6, 19.0 * lines.size())
+			var food_bottom := r.end.y - 38.0
+			var radius := clampf((food_bottom - status_box.end.y) / 2.0 - 2.0, 6.0, 36.0)
+			var pc := Vector2(r.get_center().x, (status_box.end.y + food_bottom) / 2.0)
 			if not low:   # steam over a cooking pan, flame-flicker on one about to burn: the line is alive
 				var tt := Time.get_ticks_msec() / 1000.0
 				for w in 3:
@@ -2965,18 +3004,18 @@ func _draw_field(f: Control) -> void:
 					f.draw_circle(Vector2(sx, pc.y - 34.0 - ph * 34.0), 6.0 + ph * 6.0, Color(1, 1, 1, 0.22 * (1.0 - ph)))
 				if burning:
 					f.draw_arc(pc, 42.0 + sin(tt * 18.0) * 2.0, 0.0, TAU, 40, Color(MenuArt.EMBER, 0.6 + 0.4 * sin(tt * 11.0)), 3.0)
-			f.draw_circle(pc, 36.0, Color(0.08, 0.09, 0.12, 0.85))
-			f.draw_arc(pc, 36.0, 0.0, TAU, 40, UI.key(tone), 9.0 if burning else 5.0)   # thick ring the turn before it burns
-			_draw_fit(f, ART_DISHES[p.dish], Rect2(pc - Vector2(28, 28), Vector2(56, 56)))
+			f.draw_circle(pc, radius, Color(0.08, 0.09, 0.12, 0.85))
+			f.draw_arc(pc, radius, 0.0, TAU, 40, UI.key(tone), 9.0 if burning else 5.0)   # thick ring the turn before it burns
+			_draw_fit(f, ART_DISHES[p.dish], Rect2(pc - Vector2.ONE * radius * 0.78, Vector2.ONE * radius * 1.56))
 			var by: int = p.get("by", -1)
 			if by >= 0 and by < k.crew.size() and not k.crew[by].out:   # whose pan: the cook's initial, ringed when they're selected
-				var bc := pc + Vector2(-30, -30)
+				var bc := Vector2(maxf(r.position.x + 15, pc.x - radius - 13), pc.y)
 				f.draw_circle(bc, 13.0, Color(0.08, 0.09, 0.12, 0.95))
 				f.draw_arc(bc, 13.0, 0.0, TAU, 24, UI.ACCENT if by == sel else ink, 3.0 if by == sel else 1.5)
 				f.draw_string(font, bc + Vector2(-13, 6), String(k.crew[by].name).left(1), HORIZONTAL_ALIGNMENT_CENTER, 26,
 					UI.font_size(14), UI.ACCENT if by == sel else ink)
 			# State in words, not colour alone: 2' cooking, UP! ready, PLATE NOW: burns at the next END TURN.
-			_plate(f, Rect2(r.position.x + 4, r.end.y - 38, r.size.x - 8, 30))
+			f.draw_rect(Rect2(r.position.x + 4, r.end.y - 38, r.size.x - 8, 30), Color.BLACK)
 			var st := ("PLATE NOW" if burning else "UP!") if up else "%d'" % p.left
 			# Smaller text before cutting words (stress pass: "BURGER UP!" read just "UP!"); the state
 			# always wins over the dish name, since the art says which dish.
@@ -2990,12 +3029,7 @@ func _draw_field(f: Control) -> void:
 				if font.get_string_size(lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, UI.font_size(fs)).x <= r.size.x - 8:
 					break
 			f.draw_string(font, r.position + Vector2(0, r.size.y - 16), lbl,
-				HORIZONTAL_ALIGNMENT_CENTER, r.size.x, UI.font_size(fs), UI.key(tone))
-			var status := occupied_status(i)
-			var lines := status.split(" (")
-			if lines.size() > 1:
-				lines[1] = lines[1].trim_suffix(")")
-			var status_box := Rect2(r.position.x + 3, r.position.y + 37, r.size.x - 6, 19.0 * lines.size())
+				HORIZONTAL_ALIGNMENT_CENTER, r.size.x, UI.font_size(fs), ink)
 			f.draw_rect(status_box, Color(0.03, 0.04, 0.06, 0.94))
 			for line in lines.size():
 				var status_fs := mini(UI.font_size(15), 17)
@@ -3016,18 +3050,25 @@ func _draw_field(f: Control) -> void:
 				f.draw_string(font, r.get_center() + Vector2(-r.size.x / 2, 10), _fit(font, "%d TO %s" % [waiting, verb], "%s %d" % [verb, waiting], r.size.x - 8, 17),
 					HORIZONTAL_ALIGNMENT_CENTER, r.size.x, UI.font_size(17), UI.key("warn"))
 		elif i == Kitchen.PASS_IX:
-			for w in mini(k.window.size(), 3):   # plates up on the window, waiting for a runner, with their table
-				var wx := r.position.x + 4 + w * ((r.size.x - 8) / 3.0)
+			var count := mini(k.window.size(), 3)
+			var top := r.position.y + 54.0
+			var cell_h := minf(16.0, (r.end.y - 38 - top) / 3.0)
+			var row := Rect2(r.position.x + 4, top, r.size.x - 8, cell_h * 2)
+			for w in count:
+				var slot := row.size.x / count
+				var x := row.position.x + slot * w
 				var wt := k.ticket(k.window[w].tid)
-				_draw_fit(f, ART_DISHES[k.window[w].dish], Rect2(wx, r.position.y + 34, 28, 26))
+				_draw_fit(f, ART_DISHES[k.window[w].dish], Rect2(x, top, slot, cell_h))
 				if not wt.is_empty():
-					var hot: bool = wt.time <= 2
-					f.draw_string_outline(font, Vector2(wx - 2, r.position.y + 70), "T%d" % wt.table, HORIZONTAL_ALIGNMENT_CENTER, 32, UI.font_size(12), 4, Color(0, 0, 0, 0.9))
-					f.draw_string(font, Vector2(wx - 2, r.position.y + 70), "T%d" % wt.table, HORIZONTAL_ALIGNMENT_CENTER, 32, UI.font_size(12), UI.key("bad") if hot else ink)
-			_plate(f, Rect2(r.position.x + 4, r.get_center().y - 14, r.size.x - 8, 32))
-			var up := _fit(font, "%d TO RUN" % k.window.size(), "RUN %d" % k.window.size(), r.size.x - 8, 15) if not k.window.is_empty() else _fit(font, "RUN HERE", "RUN", r.size.x - 8, 15)
-			f.draw_string(font, r.get_center() + Vector2(-r.size.x / 2, 10), up, HORIZONTAL_ALIGNMENT_CENTER, r.size.x,
-				UI.font_size(15), UI.key("good") if not k.window.is_empty() else ink)
+					var id_text := "T%d" % wt.table
+					var fs := fit_scaled_text(font, id_text, Vector2(slot - 2, cell_h), 12)
+					f.draw_rect(Rect2(x, top + cell_h, slot, cell_h), Color.BLACK)
+					f.draw_string(font, Vector2(x, top + cell_h + font.get_ascent(fs)), id_text, HORIZONTAL_ALIGNMENT_CENTER, slot, fs, ink)
+			var up := "%d TO RUN" % k.window.size() if count > 0 else "RUN HERE"
+			var run_box := Rect2(row.position.x, row.end.y, row.size.x, minf(25.0, r.end.y - 38 - row.end.y))
+			var fs := fit_scaled_text(font, up, run_box.size - Vector2(4, 1), 15)
+			f.draw_rect(run_box, Color.BLACK)
+			f.draw_string(font, run_box.position + Vector2(0, (run_box.size.y - font.get_height(fs)) / 2 + font.get_ascent(fs)), up, HORIZONTAL_ALIGNMENT_CENTER, run_box.size.x, fs, ink)
 	# Walk costs (movement pass, build-73 reviews: walking ate turns unseen): with a cook picked,
 	# every other open station says what getting there costs, or TOO FAR.
 	var command_cook := _press_cook if _dragging else sel
@@ -3062,10 +3103,7 @@ func _draw_field(f: Control) -> void:
 	for c in k.crew.size():
 		if k.crew[c].out or displayed_station(c) == k.crew[c].at:
 			continue
-		var route := cook_station_link(c, true)
-		for j in range(1, route.size()):
-			if route[j-1].distance_to(route[j]) > 0.1:
-				f.draw_dashed_line(route[j-1], route[j], cook_link_color(c), 5.0, 10.0, true, true)
+		_draw_pending_route(f, c)
 	# Draw all dark outlines first, then distinct, thicker branches. Each anchor
 	# gets its cook's initial; a shared station remains readable without colour.
 	for c in k.crew.size():

@@ -89,12 +89,17 @@ func check_walk(settings: Node) -> void:
 		check(game.displayed_station(0) == 0, "solid link remains at origin during walk")
 		check(on_bottom_edge(game.station_rect(0), game.cook_station_link(0)[0]), "solid route starts at origin")
 		check(on_bottom_edge(game.station_rect(1), game.cook_station_link(0, true)[0]), "pending route leads to destination")
+		var pending := game.cook_station_link(0, true) as PackedVector2Array
+		check(pending[1].y - pending[0].y >= 20.0, "pending lane clears the station initials")
+		var font := ThemeDB.fallback_font
+		check(game.walk_chip_text(font, 0, 1, 180).contains("COMING"), "destination chip describes a walk in progress")
 		await shot("walk_pending_" + mode)
 		var state: Dictionary = game.k.to_dict()
 		for frame in 90:
 			game._tick_fx(1.0 / 60.0)
 		check(game.displayed_station(0) == 1 and not game.cook_moving(0), "solid link settles at destination")
 		check(game.k.to_dict() == state, "arrival changes drawing only")
+		check(game.walk_chip_text(font, 0, 1, 180).contains("HERE"), "destination chip settles with the portrait")
 		await shot("walk_arrived_" + mode)
 	game.set_process(true)
 	settings.set_value("low_graphics", true)
