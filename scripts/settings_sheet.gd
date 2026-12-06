@@ -78,8 +78,9 @@ static func _reopen(box: VBoxContainer, parent: Node, active: Button) -> void:
 	var row_name := active.name
 	UI.close_sheet(box)
 	var rebuilt := open(parent)
-	await parent.get_tree().process_frame
-	await parent.get_tree().process_frame
+	var tree := parent.get_tree()
+	await tree.process_frame
+	await tree.process_frame
 	if not is_instance_valid(rebuilt) or not rebuilt.is_inside_tree():
 		return
 	var row := rebuilt.find_child(row_name, true, false) as Button
