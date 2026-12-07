@@ -13,7 +13,8 @@ static func open(parent: Node) -> VBoxContainer:
 	var box := UI.sheet(parent, 500)
 	MenuArt.diner_sheet(box)
 	box.add_child(UI.label("SETTINGS", 28, UI.ACCENT))
-	var scroll := ScrollContainer.new()
+	var scroll := SettingsScroll.new()
+	scroll.sheet = box.get_meta("sheet")
 	scroll.custom_minimum_size = Vector2(0, 600)
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	box.add_child(scroll)
@@ -155,3 +156,88 @@ class _Capture extends Node:
 		get_viewport().set_input_as_handled()
 		done.call(e)
 		queue_free()
+
+
+## Arbitrate vertical touch drags before child buttons or sliders receive a press.
+class SettingsScroll extends ScrollContainer:
+	var sheet: Control
+	var finger := -1
+	var suppress_mouse := false
+	var start: Vector2
+	var offset := 0
+	var scrolling := false
+	var horizontal := false
+
+	func _input(event: InputEvent) -> void:
+		if not is_visible_in_tree() or get_tree().get_nodes_in_group("sheet").back() != sheet:
+			finger = -1
+			return
+		# Godot emits a second mouse stream for touches. Only the resolved tap
+		# or horizontal slider drag should reach child controls.
+		if event is InputEventMouse and event.device == InputEvent.DEVICE_ID_EMULATION:
+			if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
+				var pos: Vector2 = make_input_local(event).position
+				suppress_mouse = Rect2(Vector2.ZERO, size).has_point(pos) and not get_v_scroll_bar().get_rect().has_point(pos)
+			if suppress_mouse:
+				get_viewport().set_input_as_handled()
+				if event is InputEventMouseButton and not event.pressed:
+					suppress_mouse = false
+				return
+		if event is InputEventKey and event.pressed:
+			match event.keycode:
+				KEY_PAGEDOWN: scroll_vertical += roundi(size.y * 0.8)
+				KEY_PAGEUP: scroll_vertical -= roundi(size.y * 0.8)
+				KEY_HOME: scroll_vertical = 0
+				KEY_END: scroll_vertical = roundi(get_v_scroll_bar().max_value)
+				_: return
+			get_viewport().set_input_as_handled()
+		elif event is InputEventScreenTouch or event is InputEventScreenDrag:
+			var pos := make_input_local(event).position as Vector2
+			if event is InputEventScreenTouch and event.pressed:
+				if finger != -1 or not Rect2(Vector2.ZERO, size).has_point(pos):
+					return
+				if get_v_scroll_bar().get_rect().has_point(pos):
+					return
+				finger = event.index
+				start = pos
+				offset = scroll_vertical
+				scrolling = false
+				horizontal = false
+			elif event.index != finger:
+				return
+			elif event is InputEventScreenDrag:
+				var delta := pos - start
+				if not scrolling and not horizontal and delta.length() >= 12:
+					scrolling = absf(delta.y) >= absf(delta.x)
+					horizontal = not scrolling
+					if horizontal:
+						_mouse(start, true)
+				if scrolling:
+					scroll_vertical = offset - roundi(delta.y)
+				elif horizontal:
+					var motion := InputEventMouseMotion.new()
+					motion.position = get_global_transform_with_canvas() * pos
+					motion.button_mask = MOUSE_BUTTON_MASK_LEFT
+					get_viewport().push_input(motion, true)
+			else:
+				finger = -1
+				if not scrolling:
+					if not horizontal and not event.canceled:
+						_mouse(start, true)
+					if horizontal or not event.canceled:
+						_mouse(pos, false)
+			get_viewport().set_input_as_handled()
+		elif event is InputEventMouseButton and event.pressed and get_global_rect().has_point(event.position):
+			match event.button_index:
+				MOUSE_BUTTON_WHEEL_DOWN: scroll_vertical += 64
+				MOUSE_BUTTON_WHEEL_UP: scroll_vertical -= 64
+				_: return
+			get_viewport().set_input_as_handled()
+
+	func _mouse(pos: Vector2, down: bool) -> void:
+		var click := InputEventMouseButton.new()
+		click.position = get_global_transform_with_canvas() * pos
+		click.button_index = MOUSE_BUTTON_LEFT
+		click.button_mask = MOUSE_BUTTON_MASK_LEFT if down else 0
+		click.pressed = down
+		get_viewport().push_input(click, true)
