@@ -39,10 +39,10 @@ static func open(parent: Node) -> VBoxContainer:
 	text_b.name = "text_size"
 	text_b.pressed.connect(func():
 		s.set_value("text_size", (int(s.get_value("text_size")) + 1) % s.TEXT_SCALES.size())
-		_reopen(box, parent))
+		_reopen(box, parent, text_b))
 	col.add_child(text_b)
 	_toggle(col, s, "SUBTITLES", "subtitles")
-	_toggle(col, s, "HIGH CONTRAST", "high_contrast", func(): _reopen(box, parent))
+	_toggle(col, s, "HIGH CONTRAST", "high_contrast", func(): _reopen(box, parent, col.get_node("high_contrast")))
 	_toggle(col, s, "COLORBLIND COLORS", "colorblind")
 	_toggle(col, s, "LEFT-HANDED CONTROLS", "left_handed")
 	_toggle(col, s, "INVERT LOOK", "invert_y")
@@ -73,9 +73,19 @@ static func _open_credits(parent: Node) -> void:
 	box.add_child(UI.button("DONE", func(): UI.close_sheet(box)))
 
 
-static func _reopen(box: VBoxContainer, parent: Node) -> void:
+static func _reopen(box: VBoxContainer, parent: Node, active: Button) -> void:
+	var anchor_y := active.get_global_rect().get_center().y
+	var row_name := active.name
 	UI.close_sheet(box)
-	open(parent)
+	var rebuilt := open(parent)
+	var tree := parent.get_tree()
+	await tree.process_frame
+	await tree.process_frame
+	if not is_instance_valid(rebuilt) or not rebuilt.is_inside_tree():
+		return
+	var row := rebuilt.find_child(row_name, true, false) as Button
+	var scroll := row.get_parent().get_parent() as ScrollContainer
+	scroll.scroll_vertical += roundi(row.get_global_rect().get_center().y - anchor_y)
 
 
 static func _toggle(col: Control, s: Node, title: String, key: String, after: Callable = Callable()) -> void:
