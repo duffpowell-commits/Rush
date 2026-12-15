@@ -333,7 +333,7 @@ builds 70-76 were reported in chat only, and their findings are in CLAUDE.md).
 4. After Dec 1: Duff's keep/park call. If kept, QUEUE.md NEXT (M2 week of services, M3 content).
 
 ## How to build and check (cloud sandbox, Linux)
-- Godot 4.7.2-stable Linux binary at `/usr/local/bin/godot`; fresh clone: `godot --headless --path . --import`.
+- Godot 4.8-stable Linux binary at `/usr/local/bin/godot`; fresh clone: `godot --headless --path . --import`.
 - `git config core.hooksPath .githooks` once per clone (pre-push guard).
 - Fast checks: `tools/test.sh` -> must print `TESTS PASS` (parse check + `tests/run_tests.gd`, 46 tests as of build 81).
 - Full flow: `tools/autoplay.sh` -> last line `AUTOPLAY PASS` (~8 minutes; run it in the background).
@@ -364,7 +364,7 @@ services, shops as it likes, then writes: score /10, what hooked/confused/felt u
 changes, how far it got. Never give it the target score or the change list.
 
 ## Gotchas
-- Godot 4.7 `--headless` for tests; autoplay needs xvfb (the script handles it).
+- Godot 4.8 `--headless` for tests; autoplay needs xvfb (the script handles it).
 - Commit and push in separate commands (the Claude hook checks a push before the commit exists).
 - Never force-push; the pre-push hook blocks rewriting the remote branch.
 - Never add the `duff-ok` label (rule-lock); rule-file changes need Duff's tap.

@@ -1,7 +1,8 @@
 # Services 4–6 paired benchmark (build 125 rules)
 
 Base: PR #53 `7944ddce98eec45b20e093ecb5b211e5f862d91e`. No balance change.
-Run: `godot --headless --path . --script tools/service46_benchmark.gd` (Godot 4.7.2).
+The recorded build 125 results used Godot 4.7.2.
+On `main`, use Godot 4.8 to run `godot --headless --path . --script tools/service46_benchmark.gd`.
 The [raw rows](service46.csv) contain all 72 attempts (12 matched seeds × 3 services × 2 shop policies).
 
 Independent services, normal pace, default clocks/stress/AP, no inherited perks or Chef Challenge, $150 starting bank in each attempt. The stock greedy bot does not RUSH. The shop policy spends all $150 on Jo ($45), Heat Lamps ($40), Server Tray ($30), Family Meal ($35), available legally by service 4. No-shop holds the same bank. The stage is started directly, not a claim that a human could bank $150 by that stage. The paired seed controls the RNG; upgrades may alter the subsequent action path. Cash is end-of-service bank including tips and grade bonus for survivors only; lost runs clear the save. Walks are table walkouts, not cook steps. Peak stress is the largest observed cook stress after bot actions or END TURN. No cook quit in any attempt.
