@@ -201,7 +201,7 @@ func _space(points: Array, top: float) -> AnimationNodeBlendSpace1D:
 	s.min_space = 0.0
 	s.max_space = top
 	for p in points:
-		s.add_blend_point(_clip(p[0]), p[1])
+		s.add_blend_point(_clip(p[0]), p[1], -1, str(s.get_blend_point_count()))
 	return s
 
 
