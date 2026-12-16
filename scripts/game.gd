@@ -2189,14 +2189,26 @@ func cook_pos(c: int) -> Vector2:
 	return Vector2(positions[active.find(c)], r.end.y + 60.0)
 
 
-## Connect actual membership to the animated portrait, not the column it happens to occupy.
-## A shared horizontal branch makes multiple cooks at PASS read as one group.
+## Each cook has a separate anchor within the assigned station, even at a crowded PASS.
+## Stagger the horizontal lanes so branches to displaced portraits do not hide one another.
 func cook_station_link(c: int) -> PackedVector2Array:
 	var r := station_rect(k.crew[c].at)
 	var pos := cook_visual_pos(c)
-	var joint := r.end.y + 5.0
-	return PackedVector2Array([Vector2(r.get_center().x, r.end.y - 5.0),
-		Vector2(r.get_center().x, joint), Vector2(pos.x, joint), Vector2(pos.x, pos.y - 40.0)])
+	var members: Array[int] = []
+	for i in k.crew.size():
+		if not k.crew[i].out and k.crew[i].at == k.crew[c].at:
+			members.append(i)
+	var rank := members.find(c)
+	var spacing := minf(28.0, (r.size.x - 24.0) / maxf(1.0, members.size() - 1))
+	var anchor := r.get_center().x + (rank - (members.size() - 1) / 2.0) * spacing
+	var joint := r.end.y + 4.0 + rank * 10.0
+	return PackedVector2Array([Vector2(anchor, r.end.y - 5.0),
+		Vector2(anchor, joint), Vector2(pos.x, joint), Vector2(pos.x, pos.y - 40.0)])
+
+
+func cook_link_color(c: int) -> Color:
+	# Identity, not state: the matching initial at the station is the non-colour cue.
+	return UI.key(["info", "warn", "good"][c % 3])
 
 
 const COOK_R := 36.0         # 72 wide: the touch rule
@@ -3033,14 +3045,14 @@ func _draw_field(f: Control) -> void:
 			f.draw_string(font, chip.position + Vector2(0, 31), wl, HORIZONTAL_ALIGNMENT_CENTER, chip.size.x, UI.font_size(13), tone_c)
 			if why != "":
 				f.draw_string(font, chip.position + Vector2(0, 47), why, HORIZONTAL_ALIGNMENT_CENTER, chip.size.x, UI.font_size(why_fs), ink)
-	# Membership is visible even while walking and when settled portraits spill left of PASS.
-	# Draw all branches behind portraits; a light stroke with dark outline is not colour-dependent.
+	# Draw all dark outlines first, then distinct, thicker branches. Each anchor
+	# gets its cook's initial; a shared station remains readable without colour.
 	for c in k.crew.size():
 		if not k.crew[c].out:
-			var link := cook_station_link(c)
-			f.draw_polyline(link, Color.BLACK, 8.0, true)
-			f.draw_polyline(link, UI.ink(), 4.0, true)
-			f.draw_circle(link[0], 5.0, UI.ink())
+			f.draw_polyline(cook_station_link(c), Color.BLACK, 13.0, true)
+	for c in k.crew.size():
+		if not k.crew[c].out:
+			f.draw_polyline(cook_station_link(c), cook_link_color(c), 7.0, true)
 	# --- crew
 	for c in k.crew.size():
 		var cr: Dictionary = k.crew[c]
@@ -3129,6 +3141,17 @@ func _draw_field(f: Control) -> void:
 			_draw_fit(f, ART_DISHES[cr.hand.dish], Rect2(pos + Vector2(COOK_R - 18, -COOK_R - 6), Vector2(40, 40)))
 			_plate(f, Rect2(pos + Vector2(-50, COOK_R + 22), Vector2(100, 24)))
 			f.draw_string(font, pos + Vector2(-60, COOK_R + 40), "> " + cr.hand.dish, HORIZONTAL_ALIGNMENT_CENTER, 120, UI.font_size(15), UI.key("good"))
+	# Anchor labels sit on the station's lower edge. They are draw-only, not hit targets.
+	for c in k.crew.size():
+		if k.crew[c].out:
+			continue
+		var at := cook_station_link(c)[0]
+		var initial := String(k.crew[c].name).left(1)
+		var fs := mini(UI.font_size(16), 21)
+		f.draw_circle(at, 12.0, Color.BLACK)
+		f.draw_arc(at, 12.0, 0.0, TAU, 24, cook_link_color(c), 3.0, true)
+		f.draw_string(font, at + Vector2(-12, (font.get_ascent(fs) - font.get_descent(fs)) / 2), initial,
+			HORIZONTAL_ALIGNMENT_CENTER, 24, fs, UI.ink())
 	if _dragging and _press_cook >= 0:
 		var i := station_at(_drag_pos)
 		if i >= 0:

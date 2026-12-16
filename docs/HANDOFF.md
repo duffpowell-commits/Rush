@@ -1,3 +1,11 @@
+# Dec 3 — Station assignment readability (draft, Codex)
+
+- Parent: owner-accepted main `5234059b00df89de56a8311ea54ad9805c88b5b8`. Scope: drawing only, not a gameplay change.
+- Cook-to-station connectors now have a 7-unit coloured stroke (was 4), a 13-unit dark outline (was 8), separate anchors and staggered branches for shared stations, and first-letter labels on the station edge. Existing cook names are the matching non-colour cue. No changes to Jo's art, purchase, progression, kitchen rules, touch hitboxes, saves or economy.
+- [Before and after real engine captures, 390×780](renders/station-assignments/) cover two/three cooks, split stations, busy PASS, normal/contrast and large text. The new fixture failed 16 anchor-separation checks on the original renderer, then passed with distinct anchors/lanes/colours and unchanged kitchen state.
+- Run `tools/test.sh`, `tools/autoplay.sh`, and `godot --path . --resolution 390x780 --script tests/station_assignment_render.gd -- --shots=DIR` (display required). CI adds the latter alongside the existing mobile touch checks.
+- Next: independent exact-head review, including visual assessment of the busy PASS. No merge or release authorized. Nexus board unavailable from Cloud; builder proceeded following Duff's continuation instruction, board checkpoint/claim not recorded there.
+
 # Dec 1 — Build 145 polish: Blitzo's top 5 (draft, Claude studio loop)
 
 - Base: main `a974893` (#61 merged, build 145). Branch `claude/new-session-rw5gbb`. Source: Blitzo's play review of build 145 on PR #61 (7/10, all polish, no mechanics change).
