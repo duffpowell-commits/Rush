@@ -22,6 +22,7 @@ var _fps: Label
 var _touches := {}
 var tune_defaults := {}                 # "kind.prop" -> the value in code, before saved tuning
 var tune_panel: Control
+const SHEET_MARGIN := 96                # panel padding + a gap above and below the sheet
 
 
 func _ready() -> void:
@@ -99,7 +100,18 @@ func toggle() -> void:
 func open() -> void:
 	if not enabled or box != null:
 		return
-	box = UI.sheet(self)
+	# Rows scroll; CLOSE is pinned under them so it is always on screen (PR #72 review: a ninth row
+	# pushed CLOSE below a 540x960 screen and the sheet could not scroll).
+	var outer := UI.sheet(self)
+	var scroll := ScrollContainer.new()
+	scroll.name = "DevScroll"
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	outer.add_child(scroll)
+	box = VBoxContainer.new()
+	box.add_theme_constant_override("separation", UI.GAP)
+	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	box.set_meta("sheet", outer.get_meta("sheet"))
+	scroll.add_child(box)
 	box.add_child(UI.label("DEV MENU", 26, UI.key("warn")))
 	box.add_child(UI.label("%s  %s" % [Config.version_label(), Config.build_info()], 16, UI.DIM))
 	var fps_b := UI.button("")
@@ -148,7 +160,15 @@ func open() -> void:
 		get_node("/root/Save").clear()
 		Tune.clear()
 		close()))
-	box.add_child(UI.button("CLOSE", close))
+	outer.add_child(UI.button("CLOSE", close))
+	_fit_rows(scroll)
+
+
+## The row list takes the screen height left after the panel margins and the pinned CLOSE row.
+func _fit_rows(scroll: ScrollContainer) -> void:
+	var vh: float = get_viewport().get_visible_rect().size.y
+	var room: float = vh - UI.MIN_TOUCH - UI.GAP - SHEET_MARGIN
+	scroll.custom_minimum_size.y = clampf(box.get_combined_minimum_size().y, UI.MIN_TOUCH, maxf(room, UI.MIN_TOUCH))
 
 
 func _twist_label() -> String:

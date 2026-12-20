@@ -736,6 +736,29 @@ func _run() -> void:
 	_shot("debug_menu")
 
 	var lib_button: bool = _find("LIBRARY PROPS") != null
+	# PR #72 review (Codex): the LIBRARY PROPS row pushed CLOSE off a 540x960 screen and the check above
+	# only saw buttons exist. Now CLOSE must sit inside the viewport and close the menu with one plain
+	# tap at its centre (no scrolling), and every other row must be on screen or inside a scroll list.
+	var view := get_viewport().get_visible_rect()
+	var close_b := _find("CLOSE")
+	var close_r: Rect2 = close_b.get_global_rect() if close_b != null else Rect2(-1, -1, 0, 0)
+	var close_in: bool = close_b != null and view.encloses(close_r)
+	var rows_ok := true
+	for b in get_tree().root.find_children("*", "Button", true, false):
+		if b.is_visible_in_tree() and dm.box != null and dm.box.get_meta("sheet").is_ancestor_of(b):
+			var sc: Node = b.get_parent()
+			while sc != null and not sc is ScrollContainer:
+				sc = sc.get_parent()
+			rows_ok = rows_ok and (sc != null or view.encloses(b.get_global_rect()))
+	if close_b != null:
+		await _tap_at(close_r.get_center())
+	await _frames(5)
+	var closed: bool = dm.box == null and get_tree().get_nodes_in_group("sheet").is_empty()
+	_check(close_in and rows_ok and closed, "DEV MENU FIT PASS (CLOSE at y %d-%d inside %dx%d, one tap closed it; every row on screen or in a scroll list)" % [
+		close_r.position.y, close_r.end.y, view.size.x, view.size.y])
+	for i in 5:
+		await _click_node(get_tree().current_scene.find_child("Version", true, false))
+	await _frames(10)
 	# 3D character standard (docs/MOVEMENT_3D.md): full range of movement, every system proven.
 	await _click("3D CHARACTER TEST")
 	await _wait_scene("CharacterTest")
