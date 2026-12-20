@@ -1,0 +1,151 @@
+{
+ "assets": {
+  "prop.food.burger": {
+   "bytes": 34536,
+   "license": "CC0-1.0",
+   "path": "3d/props/food/burger.glb",
+   "sha256": "b982f15d980ef49f3aa295fda03b1926b0b9a29d3d000d139e111d734474c99b",
+   "source": "sources/kenney-food-kit.md",
+   "status": "placeholder",
+   "tris_play": 294
+  },
+  "prop.food.cooking_knife_chopping": {
+   "bytes": 7796,
+   "license": "CC0-1.0",
+   "path": "3d/props/food/cooking-knife-chopping.glb",
+   "sha256": "f569999df71d6b4f6c604aae58ec9b74f3c5fc15bb51385e684fc20230d6f630",
+   "source": "sources/kenney-food-kit.md",
+   "status": "placeholder",
+   "tris_play": 80
+  },
+  "prop.food.cutting_board": {
+   "bytes": 10652,
+   "license": "CC0-1.0",
+   "path": "3d/props/food/cutting-board.glb",
+   "sha256": "067f8a9331d16c65487a748747de2cddab2a77826f23bd7379e4f5da186c78ea",
+   "source": "sources/kenney-food-kit.md",
+   "status": "placeholder",
+   "tris_play": 120
+  },
+  "prop.food.fish": {
+   "bytes": 31672,
+   "license": "CC0-1.0",
+   "path": "3d/props/food/fish.glb",
+   "sha256": "5bb8109f83f7ec4609427c6d6de76572c4fc4d055dfc16d47f2c397290c0e29d",
+   "source": "sources/kenney-food-kit.md",
+   "status": "placeholder",
+   "tris_play": 233
+  },
+  "prop.food.fries": {
+   "bytes": 59228,
+   "license": "CC0-1.0",
+   "path": "3d/props/food/fries.glb",
+   "sha256": "fa172a6333404a473db7b98a6c9a2b74adab1e1181d92bcd39625b89df55d377",
+   "source": "sources/kenney-food-kit.md",
+   "status": "placeholder",
+   "tris_play": 564
+  },
+  "prop.food.frying_pan": {
+   "bytes": 19216,
+   "license": "CC0-1.0",
+   "path": "3d/props/food/frying-pan.glb",
+   "sha256": "66cd36e3361d47f068cd1fc06df422b550058adde2017f306ed93dad7c3d2b9f",
+   "source": "sources/kenney-food-kit.md",
+   "status": "placeholder",
+   "tris_play": 200
+  },
+  "prop.food.plate": {
+   "bytes": 8480,
+   "license": "CC0-1.0",
+   "path": "3d/props/food/plate.glb",
+   "sha256": "4c1de567b854264b2a9407ec221d33dfd13c7fc18563ea1f33cb8abe3a3d11be",
+   "source": "sources/kenney-food-kit.md",
+   "status": "placeholder",
+   "tris_play": 140
+  },
+  "prop.food.pot_stew": {
+   "bytes": 29560,
+   "license": "CC0-1.0",
+   "path": "3d/props/food/pot-stew.glb",
+   "sha256": "311ba282a85bd722b5093f512579a168e3da949617600196b60d782c11afd6b8",
+   "source": "sources/kenney-food-kit.md",
+   "status": "placeholder",
+   "tris_play": 370
+  },
+  "prop.furniture.hood_large": {
+   "bytes": 4652,
+   "license": "CC0-1.0",
+   "path": "3d/props/furniture/hoodLarge.glb",
+   "sha256": "e9b60fa02bba74d99103e8ba9d7ca99fbd99299bc57c4f5f84b2add2a6a3afcc",
+   "source": "sources/kenney-furniture-kit.md",
+   "status": "placeholder",
+   "tris_play": 36
+  },
+  "prop.furniture.kitchen_bar": {
+   "bytes": 6004,
+   "license": "CC0-1.0",
+   "path": "3d/props/furniture/kitchenBar.glb",
+   "sha256": "792c3d31e60c8a8d8c7a28cf7d1efe004c5a601adc1b163a8799dde32c1b559d",
+   "source": "sources/kenney-furniture-kit.md",
+   "status": "placeholder",
+   "tris_play": 76
+  },
+  "prop.furniture.kitchen_cabinet": {
+   "bytes": 10444,
+   "license": "CC0-1.0",
+   "path": "3d/props/furniture/kitchenCabinet.glb",
+   "sha256": "7238c57778935ae25db5e57e9f7af3ba7068c71b005ff7cfbff3b6f3b1a13200",
+   "source": "sources/kenney-furniture-kit.md",
+   "status": "placeholder",
+   "tris_play": 114
+  },
+  "prop.furniture.kitchen_cabinet_drawer": {
+   "bytes": 15384,
+   "license": "CC0-1.0",
+   "path": "3d/props/furniture/kitchenCabinetDrawer.glb",
+   "sha256": "6f784807e3cadb15b4d2d3db726d93357ea5e6c4f2b6e4c9c064048a2d1d9cfc",
+   "source": "sources/kenney-furniture-kit.md",
+   "status": "placeholder",
+   "tris_play": 174
+  },
+  "prop.furniture.kitchen_fridge_large": {
+   "bytes": 30632,
+   "license": "CC0-1.0",
+   "path": "3d/props/furniture/kitchenFridgeLarge.glb",
+   "sha256": "5851cc59c7e12f6f34a01a2ea93d5b9540be4078c1b703f517239fcede98fb32",
+   "source": "sources/kenney-furniture-kit.md",
+   "status": "placeholder",
+   "tris_play": 436
+  },
+  "prop.furniture.kitchen_sink": {
+   "bytes": 23480,
+   "license": "CC0-1.0",
+   "path": "3d/props/furniture/kitchenSink.glb",
+   "sha256": "7b9610277d71f00dcf1bba49cf4d98d77ce5177e84bf76c7da2f8893e542f743",
+   "source": "sources/kenney-furniture-kit.md",
+   "status": "placeholder",
+   "tris_play": 318
+  },
+  "prop.furniture.kitchen_stove": {
+   "bytes": 54324,
+   "license": "CC0-1.0",
+   "path": "3d/props/furniture/kitchenStove.glb",
+   "sha256": "3239edb36295dfca9530a9b9a6ad0aff98ce62e7cf8d13ca2a5a1a6b2a904656",
+   "source": "sources/kenney-furniture-kit.md",
+   "status": "placeholder",
+   "tris_play": 830
+  },
+  "tex.kenney_food_kit.colormap": {
+   "bytes": 10715,
+   "license": "CC0-1.0",
+   "path": "3d/props/food/Textures/colormap.png",
+   "sha256": "75baf74d9483a0fc56ac21ceba346fbe16fc24a2a1bf0524c53e6bbe802e1153",
+   "source": "sources/kenney-food-kit.md",
+   "status": "placeholder",
+   "tris_play": 0
+  }
+ },
+ "commit": "9081cca15dba5ee14fc73d29cdea3e358eb0a62e",
+ "library": "https://github.com/duffpowell-commits/foxboard",
+ "ref": "9081cca15dba5ee14fc73d29cdea3e358eb0a62e"
+}

@@ -1784,3 +1784,39 @@ func test_legacy_prepped_cake_is_plain() -> void:
 	check(rows.size() == 2 and rows[0] == "CAKE 2T" and rows[1] == "COLD" and g.cross_prep_cue() == "", "a stray prepped cake draws as a plain cake, no hint: " + str(rows))
 	g.queue_free()
 	await process_frame
+
+
+## Foxboard library R5 (Dec 20, 2026): every model in assets/lib/ASSETS.lock is placed once in the
+## LIBRARY PROPS scene, loads in the engine, and its live triangle count matches the library's
+## gameplay-LOD figure; the shelf stays under size_budget.json and nothing sinks below the floor.
+func test_lib_props_placed() -> void:
+	var lock: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://assets/lib/ASSETS.lock"))
+	var budget: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://size_budget.json"))
+	check(lock.get("commit", "") == "9081cca15dba5ee14fc73d29cdea3e358eb0a62e", "lock pinned to Foxboard main 9081cca")
+	var LibProps: GDScript = load("res://scripts/lib_props.gd")
+	var placed := {}
+	for p in LibProps.PLACED:
+		placed[p.id] = int(placed.get(p.id, 0)) + 1
+	var models := 0
+	for id in lock.assets:
+		if int(lock.assets[id].tris_play) == 0:
+			continue   # the shared texture rides along as a dep
+		models += 1
+		check(int(placed.get(id, 0)) == 1, "%s placed exactly once" % id)
+	check(models >= 15 and placed.size() == models, "%d models in the lock, %d placed" % [models, placed.size()])
+	var scene: Node3D = (load("res://scenes/lib_props.tscn") as PackedScene).instantiate()
+	root.add_child(scene)
+	await process_frame
+	var total := 0
+	for p in LibProps.PLACED:
+		var node: Node3D = scene.get_node_or_null("Props/" + String(p.id).replace(".", "_"))
+		check(node != null, "%s is in the scene tree" % p.id)
+		if node == null or not lock.assets.has(p.id):
+			continue
+		var tris: int = LibProps.triangles(node)
+		total += tris
+		check(tris == int(lock.assets[p.id].tris_play), "%s draws %d tris, library says %d" % [p.id, tris, int(lock.assets[p.id].tris_play)])
+		check(LibProps.world_box(node).position.y >= -0.001, "%s sits on or above the floor" % p.id)
+	check(total > 0 and total <= int(budget.tris_play_total), "shelf %d tris within budget %d" % [total, int(budget.tris_play_total)])
+	scene.queue_free()
+	await process_frame
