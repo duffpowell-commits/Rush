@@ -7,8 +7,9 @@
 - Runtime: `scenes/lib_props.tscn` + `scripts/lib_props.gd` place them as one kitchen line (DEV MENU ->
   LIBRARY PROPS). Placement only: no gameplay reads it. Food kit placed at 0.25 scale (kits use different units).
 - Checks: `test_lib_props_placed` (every lock model placed once, loads, live tris == library tris, on the
-  floor, under budget; seen red on a stub and again with one prop removed); autoplay LIB PROPS PASS;
-  CI step "Foxboard library assets match their pin" (`--verify --ref 9081cca…`, no network).
+  floor, under budget; seen red on a stub and again with one prop removed); autoplay LIB PROPS PASS.
+  CI verify step NOT added: build.yml is a protected file (Duff's call). Proposed one step for him to OK:
+  `python3 tools/pull_assets.py --verify --ref 9081cca15dba5ee14fc73d29cdea3e358eb0a62e --dest assets/lib`.
 - Open: the props also ride inside Rush-release.apk (same Android preset; unreachable there, no DEV MENU).
   Torque/Duff: keep for the prototype, or strip `assets/lib/*` from release exports in a follow-up.
 - Waiting on: Codex cross-review, then fresh-eyes. No merge or publish.

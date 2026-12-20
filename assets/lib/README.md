@@ -1,7 +1,7 @@
 # assets/lib: art pulled from the Foxboard library
 
 Pinned, hash-checked copies from the studio library (Foxboard `library/`, private). Never edit these
-files: CI re-hashes them against `ASSETS.lock` (`tools/pull_assets.py --verify`, pin in build.yml).
+files: re-hash them against `ASSETS.lock` with `tools/pull_assets.py --verify --ref <pin>` (CI step pending Duff's OK on build.yml).
 
 - Pin: Foxboard `main` @ `9081cca15dba5ee14fc73d29cdea3e358eb0a62e` (PR #25 merge).
 - Tool: `tools/pull_assets.py`, byte-identical to godot-game-starter main @ `eb901f18`
