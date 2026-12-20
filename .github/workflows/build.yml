@@ -37,6 +37,10 @@ jobs:
           unzip -q godot.zip && sudo mv Godot_v${GODOT_VERSION}_linux.x86_64 /usr/local/bin/godot
           sudo apt-get update -qq >/dev/null   # the runner image's package list goes stale (404s, Nov 25)
           sudo apt-get install -y -qq xvfb ffmpeg >/dev/null
+      - name: Foxboard library assets match their pin
+        # Pulls happen in a session; CI only re-hashes the committed files (no token, no network).
+        # The expected pin lives here, not in the lock, so a lock moved to the wrong commit fails.
+        run: python3 tools/pull_assets.py --verify --ref 9081cca15dba5ee14fc73d29cdea3e358eb0a62e --dest assets/lib
       - name: Import
         run: timeout 300 godot --headless --path . --import || true
       - name: Parse every script

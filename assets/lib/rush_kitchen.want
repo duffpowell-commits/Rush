@@ -1,0 +1,19 @@
+# Rush: Foxboard library R5 consumer pull (Dec 20, 2026). One asset id per line.
+# Kitchen line furniture (Kenney Furniture Kit 2.0, CC0)
+prop.furniture.kitchen_stove
+prop.furniture.hood_large
+prop.furniture.kitchen_cabinet_drawer
+prop.furniture.kitchen_cabinet
+prop.furniture.kitchen_fridge_large
+prop.furniture.kitchen_sink
+prop.furniture.kitchen_bar
+# Line tools and plates (Kenney Food Kit 2.0, CC0)
+prop.food.frying_pan
+prop.food.pot_stew
+prop.food.cutting_board
+prop.food.cooking_knife_chopping
+prop.food.plate
+# Rush dishes on the pass
+prop.food.burger
+prop.food.fries
+prop.food.fish

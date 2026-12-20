@@ -1,3 +1,18 @@
+# Dec 20 — Foxboard library R5: first real consumer pull (draft, Claude)
+
+- Base: main `87cf9ac`. Branch `claude/foxboard-r5-consumer-pull`. Plan: Foxboard PR #26 R5.
+- 15 placeholder kitchen props (+1 shared texture) pulled with `tools/pull_assets.py` (copied byte-identical
+  from starter main `eb901f18`) from Foxboard main @ `9081cca`, into `assets/lib/` with `ASSETS.lock`.
+  `size_budget.json` (new, provisional): 2 MB / 12,000 gameplay tris; this pull uses 356,775 B / 3,985 tris.
+- Runtime: `scenes/lib_props.tscn` + `scripts/lib_props.gd` place them as one kitchen line (DEV MENU ->
+  LIBRARY PROPS). Placement only: no gameplay reads it. Food kit placed at 0.25 scale (kits use different units).
+- Checks: `test_lib_props_placed` (every lock model placed once, loads, live tris == library tris, on the
+  floor, under budget; seen red on a stub and again with one prop removed); autoplay LIB PROPS PASS;
+  CI step "Foxboard library assets match their pin" (`--verify --ref 9081cca…`, no network).
+- Open: the props also ride inside Rush-release.apk (same Android preset; unreachable there, no DEV MENU).
+  Torque/Duff: keep for the prototype, or strip `assets/lib/*` from release exports in a follow-up.
+- Waiting on: Codex cross-review, then fresh-eyes. No merge or publish.
+
 # Dec 1 — Build 145 polish: Blitzo's top 5 (draft, Claude studio loop)
 
 - Base: main `a974893` (#61 merged, build 145). Branch `claude/new-session-rw5gbb`. Source: Blitzo's play review of build 145 on PR #61 (7/10, all polish, no mechanics change).

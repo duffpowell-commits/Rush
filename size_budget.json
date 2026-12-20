@@ -1,0 +1,5 @@
+{
+ "_doc": "Rush's allowance for Foxboard library pulls (tools/pull_assets.py --budget). Provisional, set Dec 20 2026 for the R5 consumer pull: 2 MB and 12,000 gameplay-LOD triangles for the kitchen prop shelf, well inside the small-2D class (40 MB, Foxboard plan 6c) and the low-tier frame (100,000 tris). Duff/Torque can move it.",
+ "bytes_total": 2000000,
+ "tris_play_total": 12000
+}

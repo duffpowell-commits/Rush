@@ -735,6 +735,7 @@ func _run() -> void:
 	_check(force_ok and dm.forced_twist == twist_was, "FORCE TWIST PASS (S4+ pin CROSS PREP, then back to RANDOM)")
 	_shot("debug_menu")
 
+	var lib_button: bool = _find("LIBRARY PROPS") != null
 	# 3D character standard (docs/MOVEMENT_3D.md): full range of movement, every system proven.
 	await _click("3D CHARACTER TEST")
 	await _wait_scene("CharacterTest")
@@ -743,12 +744,31 @@ func _run() -> void:
 	await _movement_checks(get_tree().current_scene)
 	await _standards_checks(get_tree().current_scene, coach_was)
 	await _tune_checks(get_tree().current_scene)
+	await _lib_props_check(lib_button)
 	if clip != "":
 		await _record_kitchen_clip()
 
 	if not failed:
 		print("AUTOPLAY PASS")
 	get_tree().quit(1 if failed else 0)
+
+
+## Foxboard library R5 (Dec 20, 2026): the dev menu offers LIBRARY PROPS, and the scene shows every
+## prop pulled into assets/lib (ASSETS.lock) on the kitchen line with real triangles on screen.
+func _lib_props_check(lib_button: bool) -> void:
+	get_tree().change_scene_to_file("res://scenes/lib_props.tscn")
+	await _wait_scene("LibProps")
+	await _frames(20)
+	var LibProps = preload("res://scripts/lib_props.gd")
+	var props: Node = get_tree().current_scene.get_node("Props")
+	var tris: int = LibProps.triangles(props)
+	var seen := 0
+	for p in props.get_children():
+		if p is Node3D and LibProps.triangles(p) > 0 and p.is_visible_in_tree():
+			seen += 1
+	await _shot("lib_props")   # awaited: the clip recorder swaps scenes right after
+	_check(lib_button and seen == LibProps.PLACED.size() and seen >= 15 and tris > 0,
+		"LIB PROPS PASS (dev menu LIBRARY PROPS; %d Foxboard props on the line, %d tris)" % [seen, tris])
 
 
 # ---------------------------------------------------------------- 3D movement checks

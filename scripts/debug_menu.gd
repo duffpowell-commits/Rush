@@ -139,6 +139,11 @@ func open() -> void:
 			close()
 			get_tree().root.set_meta("perf_test", true)
 			get_node("/root/Loader").go("res://scenes/character_test.tscn")))
+	# Foxboard library R5 (Dec 20, 2026): the pulled placeholder props on one kitchen line.
+	if ResourceLoader.exists("res://scenes/lib_props.tscn"):
+		box.add_child(UI.button("LIBRARY PROPS", func():
+			close()
+			get_node("/root/Loader").go("res://scenes/lib_props.tscn")))
 	box.add_child(UI.button("CLEAR SAVE", func():
 		get_node("/root/Save").clear()
 		Tune.clear()
