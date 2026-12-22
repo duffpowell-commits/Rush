@@ -2763,7 +2763,7 @@ func stress_after(c: int, as_acted := false, emptied := -1) -> int:
 	return s + (1 if red else 0) + (1 if k.heat_turn() else 0) if (cr.acted or as_acted) else maxi(0, s - k.rest_recovery(c))
 
 
-## Prefer full wording; compact the same ordered arrivals when space is tight.
+## Prefer full wording; compact the same ordered arrivals when space is tight, then show fewer of them.
 func next_line(font: Font, width: float) -> String:
 	if service_ended():
 		return "SERVICE ENDED"
@@ -2777,8 +2777,12 @@ func next_line(font: Font, width: float) -> String:
 		var what := "BIG table" if v.ticket.big else ("1 dish" if n == 1 else "%d dishes" % n)
 		parts.append("%s in %d min" % [what, v["in"]])
 		compact.append("%s %dm" % [what, v["in"]])
-	var full := "NEXT: " + ", ".join(parts)
-	return _fit(font, full, "NEXT: " + " · ".join(compact), width, 18)
+	var line := "NEXT: " + ", ".join(parts)
+	var cnt := compact.size()
+	while cnt > 0 and font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, UI.font_size(18)).x > width:
+		line = "NEXT: " + " · ".join(compact.slice(0, cnt))   # HUGE text: drop whole arrivals, a cut "10m" reads as "1"
+		cnt -= 1
+	return line
 
 
 ## A dark plate behind text that sits on art.

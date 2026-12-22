@@ -1,8 +1,9 @@
 # Dec 22 — settings and board readability stack brought up to main (draft, Claude)
 
 - PR #67 holds #63 to #66: station lines, pending walks, the full NEXT and PACE rows, and a Settings list that keeps its place and scrolls by touch.
-- Main `c1f8dda` merged in (Godot 4.8, Foxboard library props). This file was the only clash. No game code was edited by hand.
-- Waiting on: Codex's look at the merge, then a play check on the Godot 4.8 build. The older play passes were on 4.7 builds.
+- Main `c1f8dda` merged in (Godot 4.8, Foxboard library props). This file was the only clash.
+- A fresh review found the NEXT line cut mid-number at HUGE text ("10m" read as "1"). It now shows only the arrivals that fit, whole (`next_line`, `test_next_line_never_cuts_an_arrival`).
+- Waiting on: Codex's look at the merge and that fix, then a play check on the Godot 4.8 build. The older play passes were on 4.7 builds.
 
 # Dec 20 — Foxboard library R5: first real consumer pull (draft, Claude)
 
