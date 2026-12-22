@@ -1,3 +1,25 @@
+# Dec 22 — settings and board readability stack brought up to main (draft, Claude)
+
+- PR #67 holds #63 to #66: station lines, pending walks, the full NEXT and PACE rows, and a Settings list that keeps its place and scrolls by touch.
+- Main `c1f8dda` merged in (Godot 4.8, Foxboard library props). This file was the only clash. No game code was edited by hand.
+- Waiting on: Codex's look at the merge, then a play check on the Godot 4.8 build. The older play passes were on 4.7 builds.
+
+# Dec 20 — Foxboard library R5: first real consumer pull (draft, Claude)
+
+- Base: main `87cf9ac`. Branch `claude/foxboard-r5-consumer-pull`. Plan: Foxboard PR #26 R5.
+- 15 placeholder kitchen props (+1 shared texture) pulled with `tools/pull_assets.py` (copied byte-identical
+  from starter main `eb901f18`) from Foxboard main @ `9081cca`, into `assets/lib/` with `ASSETS.lock`.
+  `size_budget.json` (new, provisional): 2 MB / 12,000 gameplay tris; this pull uses 356,775 B / 3,985 tris.
+- Runtime: `scenes/lib_props.tscn` + `scripts/lib_props.gd` place them as one kitchen line (DEV MENU ->
+  LIBRARY PROPS). Placement only: no gameplay reads it. Food kit placed at 0.25 scale (kits use different units).
+- Checks: `test_lib_props_placed` (every lock model placed once, loads, live tris == library tris, on the
+  floor, under budget; seen red on a stub and again with one prop removed); autoplay LIB PROPS PASS.
+  CI verify step NOT added: build.yml is a protected file (Duff's call). Proposed one step for him to OK:
+  `python3 tools/pull_assets.py --verify --ref 9081cca15dba5ee14fc73d29cdea3e358eb0a62e --dest assets/lib`.
+- Open: the props also ride inside Rush-release.apk (same Android preset; unreachable there, no DEV MENU).
+  Torque/Duff: keep for the prototype, or strip `assets/lib/*` from release exports in a follow-up.
+- Waiting on: Codex cross-review, then fresh-eyes. No merge or publish.
+
 # Dec 5 — T-027 pending walk
 
 Candidate based on frozen #63 at `fe1daef75548d67b4b60e76fda21aa29664242e0`. The solid link and initial follow the last station the portrait reached. During transit, a dashed link marks the destination. The existing movement model still decides when moves cost AP and when actions become available.
@@ -347,7 +369,7 @@ builds 70-76 were reported in chat only, and their findings are in CLAUDE.md).
 4. After Dec 1: Duff's keep/park call. If kept, QUEUE.md NEXT (M2 week of services, M3 content).
 
 ## How to build and check (cloud sandbox, Linux)
-- Godot 4.7.2-stable Linux binary at `/usr/local/bin/godot`; fresh clone: `godot --headless --path . --import`.
+- Godot 4.8-stable Linux binary at `/usr/local/bin/godot`; fresh clone: `godot --headless --path . --import`.
 - `git config core.hooksPath .githooks` once per clone (pre-push guard).
 - Fast checks: `tools/test.sh` -> must print `TESTS PASS` (parse check + `tests/run_tests.gd`, 46 tests as of build 81).
 - Full flow: `tools/autoplay.sh` -> last line `AUTOPLAY PASS` (~8 minutes; run it in the background).
@@ -378,7 +400,7 @@ services, shops as it likes, then writes: score /10, what hooked/confused/felt u
 changes, how far it got. Never give it the target score or the change list.
 
 ## Gotchas
-- Godot 4.7 `--headless` for tests; autoplay needs xvfb (the script handles it).
+- Godot 4.8 `--headless` for tests; autoplay needs xvfb (the script handles it).
 - Commit and push in separate commands (the Claude hook checks a push before the commit exists).
 - Never force-push; the pre-push hook blocks rewriting the remote branch.
 - Never add the `duff-ok` label (rule-lock); rule-file changes need Duff's tap.
