@@ -1,6 +1,7 @@
 """Real exported-WebGL save/reload touch smoke, using visible canvas text and IndexedDB.
 
-Run against a local HTTP server serving the exported build; never seeds or modifies storage.
+Run against a local HTTP server serving the exported build. It never seeds storage, and only the last step changes
+any: it wipes localStorage to check that the file alone keeps a lost night lost.
 """
 import io
 import pathlib
@@ -50,7 +51,8 @@ READ_SAVE = """async () => {
 
 # The file alone, so a file that stopped being written can't hide behind the browser's copy.
 READ_FILE = READ_SAVE.replace("kept = JSON.parse(localStorage.getItem('rush/run.json'));", '')
-assert READ_FILE != READ_SAVE
+RAW_FILE = READ_FILE.replace('!d._cleared', 'true')   # the "cleared" marker itself, too
+assert len({READ_SAVE, READ_FILE, RAW_FILE}) == 3
 
 
 def button_boxes(img):
@@ -233,6 +235,8 @@ if __name__ == "__main__":
             page = cold_close(ctx, page)
             kept = save_matching(page, lambda s: 'kitchen' in s, timeout=5)
             assert right(kept), f'{name} was lost: {kept}'
+            find(page, r'^CONTINUE.*MONDAY')
+            save_matching(page, lambda s: s['_n'] >= kept['_n'], read=READ_FILE)   # the new page caught the file up
             find(page, r'^CONTINUE.*MONDAY', tap=True)
             find(page, r'^END TURN')
             shot(page, f'cold_close_{name}')
@@ -264,6 +268,25 @@ if __name__ == "__main__":
         kept = save_matching(page, lambda s: s['_n'] > newer['_n'])
         assert kept['kitchen']['turn'] == 2, f'the newer night changed: {kept}'
         print('WEB TWO TABS PASS')
+        # GAME OVER (Vig, build 186): the file must learn the night is gone too, with the page open and after a close.
+        behind.close()
+        for i in range(60):
+            page.touchscreen.tap(*END)
+            page.wait_for_timeout(600)
+            if i % 6 == 5 and any(re.search(r'^RETRY', text) for text, _ in lines(page)):
+                break
+        find(page, r'^RETRY')
+        shot(page, 'game_over')
+        save_matching(page, lambda s: s.get('_cleared'), read=RAW_FILE)
+        page = cold_close(ctx, page)
+        find(page, r'^NEW GAME$')
+        assert not any(re.search(r'^CONTINUE', text) for text, _ in lines(page)), 'a lost night came back'
+        page.evaluate("localStorage.removeItem('rush/run.json')")
+        page.reload(wait_until='load')
+        find(page, r'^NEW GAME$')
+        shot(page, 'lost_night_file_only')
+        assert not any(re.search(r'^CONTINUE', text) for text, _ in lines(page)), 'the file alone brought a lost night back'
+        print('WEB GAME OVER PASS')
         browser.close()
         assert not complaints, f'saving to disk failed: {complaints}'
         print('WEB SAVE RELOAD CONTINUE DISCARD PASS')

@@ -41,6 +41,22 @@ func _init() -> void:
 		browser_drop = _js_drop
 
 
+func _ready() -> void:
+	settle()
+
+
+## A tab that closes on the spot can leave the disk's file a save behind the browser's copy, or behind its "cleared"
+## marker. Each new page catches the file up before anything is tapped, so the file alone is safe to fall back on if
+## the browser's storage is ever wiped or blocked (Vig, build 186).
+func settle() -> void:
+	var b := _shared()
+	if not b.kind in ["save", "cleared"] or _pick().get("id", "") != b.id:
+		return
+	if FileAccess.file_exists(path) and _check(FileAccess.get_file_as_string(path)).get("id", "") == b.id:
+		return
+	_write_file(browser_get.call(_key()))
+
+
 func exists() -> bool:
 	return _pick().kind in ["save", "unreadable"]
 
@@ -101,6 +117,7 @@ func _rename(from: String, to: String) -> Error:
 
 ## The saved state, or {} if there's none (or it's unreadable). Reading takes the night up: this tab is current.
 func read() -> Dictionary:
+	settle()
 	var got := _pick()
 	_count(true)
 	stale = false

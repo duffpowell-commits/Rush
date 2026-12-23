@@ -2171,6 +2171,49 @@ func test_a_refused_clear_keeps_the_night() -> void:
 		_drop_tab(sv)
 
 
+## Vig, build 186: a tab closed at GAME OVER left the disk's file a save behind the browser's marker, and it stayed
+## behind. If the browser's storage went away later, that file would have brought the lost night back.
+func test_a_new_page_brings_the_file_up_to_date() -> void:
+	for lost in [true, false]:
+		var store := FakeStorage.new()
+		var sv := _tab(store, "tab_a")
+		sv.write({"level": 1, "score": 1})
+		sv.write({"level": 1, "score": 2})
+		var late := FileAccess.get_file_as_string(sv.path)
+		if lost:
+			sv.clear()
+		else:
+			sv.write({"level": 1, "score": 3})
+		_put_text(sv.path, late)   # the tab closed before the last file reached the disk
+		var page := _tab(store, "tab_a")
+		page.settle()   # what the next page does as it opens, before anything is tapped
+		store.kept.clear()   # later, the browser's storage is wiped
+		var after := _tab(store, "tab_a")
+		if lost:
+			check(not after.exists() and after.read().is_empty(), "the lost night stays lost on the file alone")
+		else:
+			check(int(after.read().get("score", -1)) == 3, "the last move is kept on the file alone")
+		for x in [page, after]:
+			x.free()
+		_drop_tab(sv)
+	# It only ever copies the newest: a file ahead of the browser, or a damaged browser copy, changes nothing.
+	var store := FakeStorage.new()
+	var sv := _tab(store, "tab_a")
+	sv.write({"level": 1, "score": 1})
+	store.full = true
+	sv.write({"level": 1, "score": 2})
+	var ahead := FileAccess.get_file_as_string(sv.path)
+	sv.settle()
+	check(FileAccess.get_file_as_string(sv.path) == ahead, "a file ahead of the browser is left alone")
+	store.kept[store.kept.keys()[0]] = "{broken"
+	sv.settle()
+	check(FileAccess.get_file_as_string(sv.path) == ahead, "and a damaged browser copy never replaces it")
+	store.kept.clear()
+	sv.settle()
+	check(FileAccess.get_file_as_string(sv.path) == ahead, "nor does an empty one")
+	_drop_tab(sv)
+
+
 ## A Save whose last step, putting the new file in the old one's place, can be made to fail.
 class StuckFile extends "res://scripts/save_game.gd":
 	var refuse := false

@@ -71,6 +71,9 @@
 - Codex on `fca2d9a` (play check passed): a new file now takes the old one's place in one step (it was deleted first), and `clear()`
   takes the browser's save out only after the file holds the marker. If neither takes it, nothing is touched
   (`test_a_failed_replace_keeps_the_old_file`, `test_a_refused_clear_never_drops_the_only_copy`).
+- Vig on `095caae` (source and play passed): after a tab closed on the spot, the disk's file stayed a save behind the browser's copy,
+  so a wiped localStorage could have brought a lost night back. `settle()` now catches the file up as each page opens. The browser
+  test plays to GAME OVER, wipes localStorage and checks there's no CONTINUE (`WEB GAME OVER PASS`).
 - Not a bug (Vig asked): the Monday after a loss can bring a ticket fewer. `_house_reads` eases the house a point after a lost night.
 - Waiting on: Codex review and a play check. No merge or publish without Duff.
 
