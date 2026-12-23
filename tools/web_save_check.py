@@ -48,6 +48,11 @@ READ_SAVE = """async () => {
 }"""
 
 
+# The file alone, so a file that stopped being written can't hide behind the browser's copy.
+READ_FILE = READ_SAVE.replace("kept = JSON.parse(localStorage.getItem('rush/run.json'));", '')
+assert READ_FILE != READ_SAVE
+
+
 def button_boxes(img):
     """Find solid diner/red/intro button backgrounds, then read the actual label."""
     pixels = np.asarray(img, dtype=np.int16)
@@ -150,10 +155,10 @@ def cold_close(ctx, page):
     return page
 
 
-def save_matching(page, predicate, timeout=40):
+def save_matching(page, predicate, timeout=40, read=READ_SAVE):
     until = time.monotonic() + timeout
     while time.monotonic() < until:
-        saved = page.evaluate(READ_SAVE)
+        saved = page.evaluate(read)
         if saved and predicate(saved):
             return saved
         page.wait_for_timeout(1000)
@@ -180,6 +185,7 @@ if __name__ == "__main__":
         find(page, r'^PAUSE$', tap=True)
         find(page, r'^RESUME$')
         old = save_matching(page, lambda s: s.get('kitchen', {}).get('turn', 0) > 0)
+        save_matching(page, lambda s: s['_n'] >= old['_n'] > 1, read=READ_FILE)   # replaced, not just first written
         shot(page, 'saved_active_turn')
         page.reload(wait_until='load')
         find(page, r'^CONTINUE.*MONDAY')

@@ -2171,6 +2171,65 @@ func test_a_refused_clear_keeps_the_night() -> void:
 		_drop_tab(sv)
 
 
+## A Save whose last step, putting the new file in the old one's place, can be made to fail.
+class StuckFile extends "res://scripts/save_game.gd":
+	var refuse := false
+	var old_there := true   # was the old file still in place each time a new one was about to replace it?
+	func _rename(from: String, to: String) -> Error:
+		if not FileAccess.file_exists(path):
+			old_there = false
+		return FAILED if refuse else super(from, to)
+
+
+## Codex, build 185: the old file was deleted before the new one took its place, so a failure in between lost both.
+func test_a_failed_replace_keeps_the_old_file() -> void:
+	var sv := StuckFile.new()
+	sv.path = "user://test_replace.json"
+	sv.clear()
+	check(sv.write({"level": 1, "score": 1}), "a first save")
+	sv.old_there = true
+	check(sv.write({"level": 1, "score": 2}) and sv.old_there, "the old file is there right up to the moment the new one replaces it")
+	sv.refuse = true
+	check(not sv.write({"level": 1, "score": 3}), "a replace that fails says so")
+	check(FileAccess.file_exists(sv.path) and int(sv.read().get("score", -1)) == 2, "and the last good save is still there")
+	check(not FileAccess.file_exists(sv.path + ".tmp"), "with nothing half-done beside it")
+	sv.refuse = false
+	check(sv.write({"level": 1, "score": 4}) and int(sv.read().score) == 4, "and it recovers")
+	sv.clear()
+	sv.free()
+
+
+## Codex, build 185: the browser holds the only up-to-date night, and nothing will take the erase. Its save used to be
+## taken out to make room, and couldn't always be put back.
+func test_a_refused_clear_never_drops_the_only_copy() -> void:
+	for has_old_file in [false, true]:
+		var store := FakeStorage.new()
+		var sv := StuckFile.new()
+		sv.path = "user://test_only_copy.json"
+		sv.browser_put = store.put
+		sv.browser_get = store.fetch
+		sv.browser_drop = store.drop
+		check(sv.write({"level": 1, "score": 1}), "a first move")
+		sv.refuse = true
+		check(sv.write({"level": 1, "score": 2}), "the browser alone has the next one")
+		if not has_old_file:
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(sv.path))
+		var newest: String = store.kept.values()[0]
+		store.full = true   # no room for the marker; taking the save out would work, and putting it back wouldn't
+		check(not sv.clear(), "the erase is refused (old file %s)" % has_old_file)
+		check(store.kept.values() == [newest], "the browser's copy was never touched (old file %s)" % has_old_file)
+		var fresh := StuckFile.new()
+		fresh.path = sv.path
+		fresh.browser_put = store.put
+		fresh.browser_get = store.fetch
+		fresh.browser_drop = store.drop
+		check(fresh.exists() and int(fresh.read().get("score", -1)) == 2, "a new page still has the newest move (old file %s)" % has_old_file)
+		check(fresh.clear() and not fresh.exists() and store.kept.is_empty(), "once the file can take it, the night goes, and the browser's copy with it")
+		fresh.free()
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(sv.path))
+		sv.free()
+
+
 ## Codex, build 184: saves the browser refused still moved this tab's count on, past the other tab's newer save.
 func test_refused_saves_dont_hide_another_tab() -> void:
 	var store := FakeStorage.new()

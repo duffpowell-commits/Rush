@@ -68,6 +68,9 @@
 - Vig's play check of `3b9fce4` (passed, two follow-ups): GAME OVER logged "Failed to save IDB file system: undefined". `clear()` deleted
   the file while Godot's background copy to disk was between listing it and reading it, which fails that whole copy. In a browser the
   marker now replaces the file and nothing is deleted. Picking a cook saves too, so CONTINUE keeps the pick before they move.
+- Codex on `fca2d9a` (play check passed): a new file now takes the old one's place in one step (it was deleted first), and `clear()`
+  takes the browser's save out only after the file holds the marker. If neither takes it, nothing is touched
+  (`test_a_failed_replace_keeps_the_old_file`, `test_a_refused_clear_never_drops_the_only_copy`).
 - Not a bug (Vig asked): the Monday after a loss can bring a ticket fewer. `_house_reads` eases the house a point after a lost night.
 - Waiting on: Codex review and a play check. No merge or publish without Duff.
 

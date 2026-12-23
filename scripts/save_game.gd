@@ -88,9 +88,15 @@ func _write_file(text: String) -> bool:
 		push_warning("save failed: couldn't write it all")
 		DirAccess.remove_absolute(abs_tmp)
 		return false
-	if FileAccess.file_exists(path):
-		DirAccess.remove_absolute(abs_path)
-	return DirAccess.rename_absolute(abs_tmp, abs_path) == OK
+	if _rename(abs_tmp, abs_path) != OK:   # it takes the old file's place in one step: never a moment with neither
+		push_warning("save failed: couldn't replace the old one")
+		DirAccess.remove_absolute(abs_tmp)
+		return false
+	return true
+
+
+func _rename(from: String, to: String) -> Error:
+	return DirAccess.rename_absolute(from, to)
 
 
 ## The saved state, or {} if there's none (or it's unreadable). Reading takes the night up: this tab is current.
@@ -115,26 +121,18 @@ func clear() -> bool:
 	if browser_put.is_valid():
 		# The marker replaces the file. Deleting it would break the browser's copy to disk, which lists the files first
 		# and reads them a moment later ("Failed to save IDB file system: undefined" at GAME OVER, Vig, build 184).
-		var in_browser := _put(text, mark) or _swap_for(text, mark)
-		if not _write_file(text) and not in_browser:
-			return false   # the last good file is untouched
+		var in_browser := _put(text, mark)
+		var in_file := _write_file(text)
+		if not in_browser and not in_file:
+			return false   # nothing took it, and nothing was touched: the last good save is where it was
+		if not in_browser and browser_drop.is_valid():   # the file has it, so the browser's old save can go, which makes room
+			browser_drop.call(_key())
+			_put(text, mark)
 	else:
 		for p in [path, path + ".tmp"]:
 			if FileAccess.file_exists(p):
 				DirAccess.remove_absolute(ProjectSettings.globalize_path(p))
 	return not exists()
-
-
-## The browser has no room even for the marker: taking its save out makes some. If that isn't enough, the save goes back.
-func _swap_for(text: String, mark: Dictionary) -> bool:
-	if not browser_drop.is_valid():
-		return false
-	var was: String = browser_get.call(_key())
-	browser_drop.call(_key())
-	if _put(text, mark):
-		return true
-	browser_put.call(_key(), was)
-	return false
 
 
 ## What's saved: {"kind": "save", "d"} (migrated), or "cleared", "unreadable" or "none". There can be a file, a file
