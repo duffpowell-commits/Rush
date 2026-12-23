@@ -106,8 +106,19 @@ def find(page, pattern, timeout=60, tap=False):
     raise AssertionError(f'Visible canvas text missing: {pattern}; last OCR: {found}')
 
 
-def save_matching(page, predicate):
-    until = time.monotonic() + 40
+FRY = (150, 402)   # the FRY station's middle on this 390x780 screen (service 1)
+
+
+def cold_close(ctx, page):
+    """The tab closes with no warning to the game; a new one opens on the same storage."""
+    page.close(run_before_unload=False)
+    page = ctx.new_page()
+    page.goto(URL, wait_until='load')
+    return page
+
+
+def save_matching(page, predicate, timeout=40):
+    until = time.monotonic() + timeout
     while time.monotonic() < until:
         saved = page.evaluate(READ_SAVE)
         if saved and predicate(saved):
@@ -167,5 +178,29 @@ if __name__ == "__main__":
         save_matching(page, lambda s: s.get('_saved_at', 0) > fresh['_saved_at'] and
                              s.get('kitchen', {}).get('turn') == 0)
         shot(page, 'fresh_night_reloaded')
+        # Cold closes (Vig, build 181): the tab goes away with no PAUSE, no quit and no wait for the save.
+        # Each time the reopened game must hold the last thing the player saw happen.
+        find(page, r'^RESUME$', tap=True)
+        find(page, r'^END TURN')
+        page.touchscreen.tap(*FRY)   # DEV walks from the grill
+        find(page, r'^UNDO$')
+        page = cold_close(ctx, page)
+        walked = save_matching(page, lambda s: s.get('kitchen', {}).get('turn') == 0, timeout=5)
+        assert walked['kitchen']['crew'][0]['at'] == 1 and walked['undo'] and not walked['undo_used'], walked
+        find(page, r'^CONTINUE.*MONDAY', tap=True)
+        shot(page, 'cold_close_walk_kept')
+        find(page, r'^UNDO$', tap=True)
+        page = cold_close(ctx, page)
+        undone = save_matching(page, lambda s: s.get('kitchen', {}).get('turn') == 0, timeout=5)
+        assert undone['kitchen']['crew'][0]['at'] == 0 and undone['undo_used'], undone
+        find(page, r'^CONTINUE.*MONDAY', tap=True)
+        find(page, r'^END TURN', tap=True)
+        page = cold_close(ctx, page)
+        ended = save_matching(page, lambda s: 'kitchen' in s, timeout=5)
+        assert ended['kitchen']['turn'] == 1 and not ended['undo_used'], ended
+        find(page, r'^CONTINUE.*MONDAY', tap=True)
+        find(page, r'^PAUSE$')
+        shot(page, 'cold_close_minute_kept')
+        print('WEB COLD CLOSE PASS')
         browser.close()
         print('WEB SAVE RELOAD CONTINUE DISCARD PASS')

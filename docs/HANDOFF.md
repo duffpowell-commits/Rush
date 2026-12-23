@@ -45,6 +45,10 @@
 - Codex's review of `f73d137`: it fails closed now. `Kitchen.saved_ok` checks the whole saved kitchen before `from_dict` reads it,
   `_undo_ok` checks the picked cook, ticket and dish, and a damaged "spent" counts as spent
   (`test_undo_fails_closed_on_a_damaged_save`, `test_saved_ok_accepts_every_real_service`, `test_v11_undo_migration`).
+- Codex + Vig on `2570b20`: a browser tab closed with no PAUSE lost the last walk or minute, because only PAUSE and leaving saved.
+  `_acted()` now saves after every walk, action, UNDO and END TURN (`test_every_move_is_saved_at_once`; a real cold tab close in
+  `tools/web_save_check.py`, `WEB COLD CLOSE PASS`). `_after_move()` stays a redraw only. `saved_ok` also knows the menu: dishes, item
+  states, prep stations, perks and twists.
 - Waiting on: Codex review and a play check. No merge or publish without Duff.
 
 # Dec 1 — Combined candidate `preview/build135-combined` (draft)

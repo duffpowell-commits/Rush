@@ -1004,6 +1004,8 @@ static func saved_ok(d: Variant) -> bool:
 	for key in ["guided_opening", "all_open", "cast_iron", "iron_used"]:
 		if d.has(key) and not d[key] is bool:
 			return false
+	if not d.get("event", "") is String or not (d.get("event", "") == "" or EVENTS.has(d.event)) or not d.get("critic", "") is String:
+		return false
 	if not d.get("done") is bool or not str(d.get("rng", "")).is_valid_int() or not d.get("batch_stations", []) is Array \
 			or not (d.get("speed", 0.0) is float or d.speed is int) or d.crew.is_empty() or d.pans.size() != PASS_IX:
 		return false
@@ -1018,14 +1020,15 @@ static func whole(v: Variant) -> bool:
 
 
 static func _plate_ok(p: Variant) -> bool:
-	return p is Dictionary and whole(p.get("tid")) and p.get("dish") is String
+	return p is Dictionary and whole(p.get("tid")) and p.get("dish") is String and DISHES.has(p.dish)
 
 
 static func _cook_ok(c: Variant) -> bool:
 	return c is Dictionary and c.get("name") is String and whole(c.get("at")) and c.at >= 0 and c.at <= PASS_IX \
 		and whole(c.get("ap")) and whole(c.get("stress")) and c.get("out") is bool and c.get("acted") is bool \
 		and c.get("hand") is Dictionary and (c.hand.is_empty() or _plate_ok(c.hand)) \
-		and c.get("perks", []) is Array and c.get("used", []) is Array and c.get("brk", false) is bool \
+		and c.get("perks", []) is Array and c.get("perks", []).all(func(x): return x is String and PERKS.has(x)) \
+		and c.get("used", []) is Array and c.get("used", []).all(func(x): return x is String) and c.get("brk", false) is bool \
 		and c.get("captain_used", false) is bool and c.get("fox", false) is bool \
 		and whole(c.get("acts", 0)) and whole(c.get("work", 0))
 
@@ -1039,7 +1042,13 @@ static func _pan_ok(p: Variant) -> bool:
 static func _ticket_ok(t: Variant) -> bool:
 	return t is Dictionary and whole(t.get("id")) and whole(t.get("table")) and whole(t.get("time")) and whole(t.get("t0", 0)) \
 		and t.get("big") is bool and t.get("vip", false) is bool and t.get("critic", false) is bool and t.get("items") is Array \
-		and t.items.all(func(it): return it is Dictionary and it.get("dish") is String and it.get("state") is String and it.get("prepped", false) is bool)
+		and t.items.all(_item_ok)
+
+
+static func _item_ok(it: Variant) -> bool:
+	return it is Dictionary and it.get("dish") is String and DISHES.has(it.dish) and it.get("state") is String \
+		and it.state in ["wait", "cooking", "carried", "served"] and it.get("prepped", false) is bool \
+		and (not it.has("needs") or (whole(it.needs) and it.needs >= 0 and it.needs < PASS_IX))
 
 
 func _ticket_from(t: Dictionary) -> Dictionary:

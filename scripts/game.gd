@@ -661,7 +661,7 @@ func act(dedicated_rush := false) -> void:
 					_fx_burst(c, UI.key("good"), 24)
 					_fx_text(Vector2(field.size.x / 2, _rail_y() + 120), "TABLE OUT!", UI.ACCENT, 40)
 					_shake(4.0)
-	_after_move()
+	_acted()
 
 
 # ---------------------------------------------------------------- juice (Nov 25, step 3)
@@ -885,7 +885,7 @@ func end_turn() -> void:
 		for i in k.crew.size():
 			if not k.crew[i].out:
 				sel = i
-	_after_move()
+	_acted()
 
 
 var _night_before := 0       # tickets out in earlier services tonight
@@ -1536,7 +1536,7 @@ func bot_step() -> bool:
 			step += signi(goal - k.crew[c].at)
 		if k.move(c, step):
 			get_node("/root/Audio").sfx("click", 0.9)
-			_after_move()
+			_acted()
 			return true
 	end_turn()
 	return false
@@ -1547,6 +1547,14 @@ func bot_play_turn() -> void:
 	k.bot_turn()
 	score = _night_before + k.served
 	end_turn()
+
+
+## A cook moved, acted or took a move back, or the minute ended: save it now. The save used to wait for PAUSE
+## or leaving, so a browser tab closed cold lost the last walk or minute (Vig, build 181).
+func _acted() -> void:
+	_after_move()
+	if not between and not over:
+		checkpoint()
 
 
 func _after_move() -> void:
@@ -2346,7 +2354,7 @@ func _end_gesture(id: int, p: Vector2) -> void:
 			if k.move(c, i):
 				_sync_guide_actor(false)
 				_undo = before
-				_after_move()
+				_acted()
 				return
 		if _end_armed:   # a drag that moved nobody clears an armed END TURN confirm (Blitzo builds 150-151: only then,
 			_refresh_hud()   # and only the HUD: no save, no music, no guide step beyond what any refresh does)
@@ -2524,7 +2532,7 @@ func tap(p: Vector2) -> void:
 	if _move_undoable(sel, i):
 		_sync_guide_actor(false)
 		get_node("/root/Audio").sfx("click")
-		_after_move()
+		_acted()
 	else:
 		_too_far(i)
 
@@ -2643,7 +2651,7 @@ func undo() -> void:
 	get_node("/root/Audio").sfx("click", 0.8)
 	get_node("/root/Subs").cue("[Undo click]")
 	UI.buzz(15)
-	_after_move()
+	_acted()
 
 
 ## A walk that can't happen says why, on the station and in the status line (it used to do nothing).

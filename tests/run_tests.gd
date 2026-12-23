@@ -1925,6 +1925,14 @@ func test_undo_fails_closed_on_a_damaged_save() -> void:
 		"pans short": func(d): d.undo.k.pans.pop_back(),
 		"a pan half there": func(d): d.undo.k.pans[0] = {"tid": 1},
 		"perks a number": func(d): d.undo.k.crew[0].perks = 7,
+		"a perk nobody sells": func(d): d.undo.k.crew[0].perks = ["flying"],
+		"a dish off the menu": func(d): d.undo.k.tickets[0].items[0].dish = "SUSHI",
+		"a dish in no known state": func(d): d.undo.k.tickets[0].items[0].state = "eaten",
+		"prep at no station": func(d): d.undo.k.tickets[0].items[0].needs = 40,
+		"a pan cooking nothing known": func(d): d.undo.k.pans[0] = {"tid": 1, "dish": "SUSHI", "left": 1, "sat": 0},
+		"an unknown plate on the pass": func(d): d.undo.k.window = [{"tid": 1, "dish": "SUSHI"}],
+		"an unknown plate in hand": func(d): d.undo.k.crew[0].hand = {"tid": 1, "dish": "SUSHI"},
+		"a twist that isn't one": func(d): d.undo.k.event = "flood",
 		"spent, a word": func(d): d.undo_used = "no",
 		"spent, a number": func(d): d.undo_used = 0,
 		"spent, null": func(d): d.undo_used = null,
@@ -2000,6 +2008,46 @@ func test_v11_undo_migration() -> void:
 	game.sel = 0
 	game.tap(game.station_rect(to - 1).get_center())
 	check(game.undo_btn.visible, "and the next walk can be taken back")
+	game.queue_free()
+	await process_frame
+	save.clear()
+	save.path = "user://run.json"
+
+
+## Vig, build 181: closing the browser tab without PAUSE lost the last walk, or the last minute. Every move saves
+## at once now, so this drops the screen cold after each one: no pause, no quit, no focus change.
+func test_every_move_is_saved_at_once() -> void:
+	var save: Node = root.get_node("Save")
+	save.path = "user://test_cold_close.json"
+	save.clear()
+	var game = load("res://scenes/game.tscn").instantiate()
+	root.add_child(game)
+	await process_frame
+	game.k.guided_opening = false
+	game.sel = 0
+	var at: int = game.k.crew[0].at
+	game.tap(game.station_rect(at + 1).get_center())
+	game = await _quit_and_continue(game, false)
+	check(game.k.crew[0].at == at + 1 and game.undo_btn.visible, "a walk is kept, with its UNDO")
+	game.undo()
+	game = await _quit_and_continue(game, false)
+	check(game.k.crew[0].at == at and not game.undo_btn.visible and game._undo_used, "an UNDO is kept, and stays spent")
+	game.sel = 0
+	var what: String = game.k.action_here(0)
+	game.act()
+	check(what == "FIRE" and not game.k.pans[at].is_empty(), "a pan goes on (%s)" % what)
+	game = await _quit_and_continue(game, false)
+	check(not game.k.pans[at].is_empty() and int(game.k.pans[at].by) == 0, "a fired pan is kept")
+	var clocks: Array = game.k.tickets.map(func(t): return t.time)
+	game.end_turn()
+	var after: Array = game.k.tickets.map(func(t): return t.time)
+	game = await _quit_and_continue(game, false)
+	check(game.k.turn == 1 and game.k.tickets.map(func(t): return t.time) == after and after != clocks, "an ended minute is kept: %s, clocks %s" % [game.k.clock(), after])
+	check(not game.undo_btn.visible, "and the ended turn can't be taken back")
+	game.over = true
+	save.clear()
+	game._after_move()
+	check(not save.exists(), "a redraw alone never writes a save (GAME OVER stays cleared)")
 	game.queue_free()
 	await process_frame
 	save.clear()
