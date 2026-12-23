@@ -987,6 +987,61 @@ func from_dict(d: Dictionary) -> bool:
 	return crew.size() > 0 and pans.size() == PASS_IX
 
 
+## Is this really a saved kitchen? from_dict() trusts what it reads, so a damaged one can stop it half
+## way. This checks every field it needs first: the saved UNDO is only handed back when it's whole.
+static func saved_ok(d: Variant) -> bool:
+	if not d is Dictionary:
+		return false
+	for key in ["service", "turn", "served", "walked", "tips", "next_id", "turns", "ticket_time", "ap", "stress_cap", "burn_after"]:
+		if not whole(d.get(key)):
+			return false
+	for key in ["crew", "tickets", "pans", "incoming", "window"]:
+		if not d.get(key) is Array:
+			return false
+	for key in ["total", "walk_limit", "rush_stress", "burns", "tray", "challenge", "breaks", "batch", "fox_turn", "fox_cost"]:
+		if d.has(key) and not whole(d[key]):
+			return false
+	for key in ["guided_opening", "all_open", "cast_iron", "iron_used"]:
+		if d.has(key) and not d[key] is bool:
+			return false
+	if not d.get("done") is bool or not str(d.get("rng", "")).is_valid_int() or not d.get("batch_stations", []) is Array \
+			or not (d.get("speed", 0.0) is float or d.speed is int) or d.crew.is_empty() or d.pans.size() != PASS_IX:
+		return false
+	return d.crew.all(_cook_ok) and d.pans.all(_pan_ok) and d.window.all(_plate_ok) and d.tickets.all(_ticket_ok) \
+		and d.get("batch_stations", []).all(whole) \
+		and d.incoming.all(func(inc): return inc is Dictionary and whole(inc.get("arrive")) and _ticket_ok(inc.get("ticket")))
+
+
+## A whole number. JSON hands every number back as a float.
+static func whole(v: Variant) -> bool:
+	return v is int or (v is float and is_finite(v) and v == floorf(v))
+
+
+static func _plate_ok(p: Variant) -> bool:
+	return p is Dictionary and whole(p.get("tid")) and p.get("dish") is String
+
+
+static func _cook_ok(c: Variant) -> bool:
+	return c is Dictionary and c.get("name") is String and whole(c.get("at")) and c.at >= 0 and c.at <= PASS_IX \
+		and whole(c.get("ap")) and whole(c.get("stress")) and c.get("out") is bool and c.get("acted") is bool \
+		and c.get("hand") is Dictionary and (c.hand.is_empty() or _plate_ok(c.hand)) \
+		and c.get("perks", []) is Array and c.get("used", []) is Array and c.get("brk", false) is bool \
+		and c.get("captain_used", false) is bool and c.get("fox", false) is bool \
+		and whole(c.get("acts", 0)) and whole(c.get("work", 0))
+
+
+static func _pan_ok(p: Variant) -> bool:
+	return p is Dictionary and (p.is_empty() or (_plate_ok(p) and whole(p.get("left")) and whole(p.get("sat")) \
+		and p.get("rushed", false) is bool and whole(p.get("by", -1)) and whole(p.get("grace", 0)) \
+		and p.get("more", []) is Array and p.get("more", []).all(whole)))
+
+
+static func _ticket_ok(t: Variant) -> bool:
+	return t is Dictionary and whole(t.get("id")) and whole(t.get("table")) and whole(t.get("time")) and whole(t.get("t0", 0)) \
+		and t.get("big") is bool and t.get("vip", false) is bool and t.get("critic", false) is bool and t.get("items") is Array \
+		and t.items.all(func(it): return it is Dictionary and it.get("dish") is String and it.get("state") is String and it.get("prepped", false) is bool)
+
+
 func _ticket_from(t: Dictionary) -> Dictionary:
 	var items: Array = []
 	for it in t.items:

@@ -40,8 +40,11 @@
 - Intro card 1 said "Friday. 7 PM."; a new night starts the week on Monday, so it says Monday. `test_intro_day_is_the_first_day`
   ties the card to `game.gd` `DAYS[0]`.
 - UNDO was lost after quit + CONTINUE: the save now carries this turn's `undo` and `undo_used` beside `kitchen`, and
-  `_restore_undo` gives it back only for the same service and turn. A spent UNDO stays spent. Both keys are optional, so
-  `Save.VERSION` stays 10: an older save has nothing to take back. `test_undo_survives_continue`; autoplay UNDO RESUME PASS.
+  `_restore_undo` gives it back only for the same service and turn. A spent UNDO stays spent. `Save.VERSION`
+  is 11: an older save migrates to an empty, unspent undo. `test_undo_survives_continue`; autoplay UNDO RESUME PASS.
+- Codex's review of `f73d137`: it fails closed now. `Kitchen.saved_ok` checks the whole saved kitchen before `from_dict` reads it,
+  `_undo_ok` checks the picked cook, ticket and dish, and a damaged "spent" counts as spent
+  (`test_undo_fails_closed_on_a_damaged_save`, `test_saved_ok_accepts_every_real_service`, `test_v11_undo_migration`).
 - Waiting on: Codex review and a play check. No merge or publish without Duff.
 
 # Dec 1 — Combined candidate `preview/build135-combined` (draft)

@@ -646,7 +646,7 @@ func test_rush_save_no_double_count() -> void:
 func test_save_migrates_v1() -> void:
 	var sv = load("res://scripts/save_game.gd").new()
 	var d: Dictionary = sv._migrate({"_version": 1, "level": 3, "score": 9, "lives": 2})
-	check(int(d.level) == 3 and int(d.score) == 9 and not d.has("lives") and int(d._version) == 10, "v1 -> v10")
+	check(int(d.level) == 3 and int(d.score) == 9 and not d.has("lives") and int(d._version) == 11, "v1 -> v11")
 	sv.free()
 
 
@@ -728,7 +728,7 @@ func test_save_migrates_v2() -> void:
 	kd.erase("window")
 	kd.crew[0].hand = {"tid": 1, "dish": "BURGER"}
 	var d: Dictionary = sv._migrate({"_version": 2, "level": 1, "score": 0, "kitchen": kd})
-	check(int(d._version) == 10 and d.kitchen.window.size() == 1 and d.kitchen.crew[0].hand.is_empty(), "hand -> window")
+	check(int(d._version) == 11 and d.kitchen.window.size() == 1 and d.kitchen.crew[0].hand.is_empty(), "hand -> window")
 	var b := Kitchen.new()
 	check(b.from_dict(d.kitchen) and b.window.size() == 1, "and it loads")
 	sv.free()
@@ -792,7 +792,7 @@ func test_upgrades_carry() -> void:
 		check(String(Upgrades.ALL[id].says).length() <= 26, id + " fits the button")
 	var sv = load("res://scripts/save_game.gd").new()
 	var d: Dictionary = sv._migrate({"_version": 3, "level": 2, "score": 8})
-	check(int(d._version) == 10 and int(d.cash) == 0 and (d.perks as Array).is_empty(), "v3 -> v10")
+	check(int(d._version) == 11 and int(d.cash) == 0 and (d.perks as Array).is_empty(), "v3 -> v11")
 	sv.free()
 
 
@@ -1050,7 +1050,7 @@ func test_shop_pushes_back() -> void:
 		and Upgrades.load_tickets(["meal", "lamps", "iron", "tray"]) == 0, "no purchase penalty")
 	var sv = load("res://scripts/save_game.gd").new()
 	var old: Dictionary = sv._migrate({"_version": 5, "cash": 73, "perks": ["tray"], "temp_buys": 2})
-	check(int(old._version) == 10 and old.perks == ["tray", "temp"] and old.cash == 73, "past hires unlock crew without charge")
+	check(int(old._version) == 11 and old.perks == ["tray", "temp"] and old.cash == 73, "past hires unlock crew without charge")
 	var active: Dictionary = sv._migrate({"_version": 5, "perks": ["temp"], "temp_buys": 1})
 	check(active.perks == ["temp"], "active hire migrates without duplication")
 	var legacy := Kitchen.new()
@@ -1437,7 +1437,7 @@ func test_v9_active_run_migration() -> void:
 	old.erase("walk_limit")
 	var save := {"_version": 8, "level": 1, "cash": 73, "perks": ["comps", "temp"], "kitchen": old.duplicate(true)}
 	var migrated: Dictionary = sv._migrate(save)
-	check(migrated._version == 10 and not migrated.kitchen.get("guided_opening", true) and migrated.kitchen.get("walk_limit", 0) == 4, "v8 active run gets explicit v9 fields")
+	check(migrated._version == 11 and not migrated.kitchen.get("guided_opening", true) and migrated.kitchen.get("walk_limit", 0) == 4, "v8 active run gets explicit v9 fields")
 	check(migrated.kitchen.tickets == old.tickets and migrated.kitchen.crew == old.crew and migrated.kitchen.rng == old.rng and migrated.kitchen.pans == old.pans and migrated.kitchen.incoming == old.incoming and migrated.kitchen.turn == old.turn and migrated.cash == 73, "migration preserves play state")
 	var already := k.to_dict()
 	already.guided_opening = true
@@ -1605,7 +1605,7 @@ func test_own_station_tap_feedback_spends_nothing() -> void:
 func test_v10_week_migration() -> void:
 	var sv: Node = root.get_node("Save")
 	var mid: Dictionary = sv._migrate({"_version": 9, "level": 4, "cash": 50, "perks": ["temp"]})
-	check(int(mid._version) == 10 and mid.mode == "week" and (mid.week as Array).is_empty() and int(mid.level) == 4 and mid.perks == ["temp"], "v9 Thursday save -> week")
+	check(int(mid._version) == 11 and mid.mode == "week" and (mid.week as Array).is_empty() and int(mid.level) == 4 and mid.perks == ["temp"], "v9 Thursday save -> week")
 	var late: Dictionary = sv._migrate({"_version": 9, "level": 9, "cash": 300})
 	check(late.mode == "endless" and int(late.level) == 9 and int(late.cash) == 300, "v9 service 9 save -> endless, nothing else touched")
 	var sat: Dictionary = sv._migrate({"_version": 9, "level": 6})
@@ -1867,7 +1867,7 @@ func test_undo_survives_continue() -> void:
 	for junk in [null, {}, "x", {"k": {}}, {"k": 3}]:
 		game.checkpoint()
 		var d: Dictionary = save.read()
-		d.erase("undo")
+		d.erase("undo")   # a v11 save with the key torn out
 		if junk != null:
 			d["undo"] = junk
 		save.write(d)
@@ -1882,6 +1882,124 @@ func test_undo_survives_continue() -> void:
 	save.write(stale)
 	game = await _quit_and_continue(game, false)
 	check(not game.undo_btn.visible, "last turn's move can't be taken back")
+	game.queue_free()
+	await process_frame
+	save.clear()
+	save.path = "user://run.json"
+
+
+## Codex review of #73: a damaged save never hands back a move. Each case is one field gone wrong in a real save.
+func test_undo_fails_closed_on_a_damaged_save() -> void:
+	var save: Node = root.get_node("Save")
+	save.path = "user://test_undo_bad.json"
+	save.clear()
+	var game = load("res://scenes/game.tscn").instantiate()
+	root.add_child(game)
+	await process_frame
+	game.sel = 0
+	var to: int = game.k.crew[0].at + 1
+	game.tap(game.station_rect(to).get_center())
+	game.checkpoint()
+	var good: Dictionary = save.read()
+	check(good.undo.k is Dictionary and good.undo_used == false, "the save holds the move and says it's unspent")
+	var tid: int = int(good.kitchen.tickets[0].id)
+	var bad := {
+		"sel past the crew": func(d): d.undo.sel = 9,
+		"sel below zero": func(d): d.undo.sel = -1,
+		"sel a word": func(d): d.undo.sel = "0",
+		"sel a fraction": func(d): d.undo.sel = 0.5,
+		"sel gone": func(d): d.undo.erase("sel"),
+		"a ticket that isn't there": func(d): d.undo.pick_tid = 4242,
+		"a dish past the ticket": func(d): d.undo.pick_tid = tid; d.undo.pick_ix = 99,
+		"a dish on no ticket": func(d): d.undo.pick_tid = 0; d.undo.pick_ix = 0,
+		"pick_tid a list": func(d): d.undo.pick_tid = [],
+		"guide ticket gone wrong": func(d): d.undo.guide_pick_tid = {},
+		"guide dish past the ticket": func(d): d.undo.guide_pick_tid = tid; d.undo.guide_pick_ix = 99,
+		"crew a number": func(d): d.undo.k.crew = 3,
+		"a cook with no station": func(d): d.undo.k.crew[0].erase("at"),
+		"a cook off the line": func(d): d.undo.k.crew[0].at = 40,
+		"a cook short": func(d): d.undo.k.crew.pop_back(),
+		"another cook's name": func(d): d.undo.k.crew[0].name = "NOBODY",
+		"tickets a word": func(d): d.undo.k.tickets = "none",
+		"a ticket with no dishes": func(d): d.undo.k.tickets[0].erase("items"),
+		"pans short": func(d): d.undo.k.pans.pop_back(),
+		"a pan half there": func(d): d.undo.k.pans[0] = {"tid": 1},
+		"perks a number": func(d): d.undo.k.crew[0].perks = 7,
+		"spent, a word": func(d): d.undo_used = "no",
+		"spent, a number": func(d): d.undo_used = 0,
+		"spent, null": func(d): d.undo_used = null,
+		"spent": func(d): d.undo_used = true,
+	}
+	for what in bad:
+		var d: Dictionary = good.duplicate(true)
+		bad[what].call(d)
+		save.write(d)
+		game = await _quit_and_continue(game, false)
+		check(game.k.crew[0].at == to and not game.undo_btn.visible, "no UNDO, and the service still loads: %s" % what)
+		game.undo()
+		check(game.k.crew[0].at == to, "undo() does nothing: %s" % what)
+		if str(what).begins_with("spent"):   # can't tell, or spent: none for the rest of this turn
+			game.sel = 0
+			game.tap(game.station_rect(to - 1).get_center())
+			check(game.k.crew[0].at == to - 1 and not game.undo_btn.visible, "and the next walk gets none: %s" % what)
+	save.write(good)
+	game = await _quit_and_continue(game, false)
+	check(game.undo_btn.visible, "the undamaged save still offers it")
+	game.queue_free()
+	await process_frame
+	save.clear()
+	save.path = "user://run.json"
+
+
+## The check must never turn away a real save: every minute of 90 bot services, every twist, through JSON.
+func test_saved_ok_accepts_every_real_service() -> void:
+	var minutes := 0
+	var refused := 0
+	for n in range(1, 10):
+		for sd in 10:
+			var k := Kitchen.new()
+			k.hires = sd % 2
+			k.batch = 1 + sd % 2
+			k.start(n, sd + 31)
+			var guard := 0
+			while not k.done and guard < 80:
+				k.bot_turn()
+				minutes += 1
+				if not Kitchen.saved_ok(JSON.parse_string(JSON.stringify(k.to_dict()))) or not Kitchen.saved_ok(k.to_dict()):
+					refused += 1
+				k.end_turn()
+				guard += 1
+	check(minutes > 900 and refused == 0, "%d of %d real minutes refused" % [refused, minutes])
+
+
+## A version 10 save (no undo keys) picks its service back up with nothing to take back, and the next move is free to undo.
+func test_v11_undo_migration() -> void:
+	var sv = load("res://scripts/save_game.gd").new()
+	var old: Dictionary = sv._migrate({"_version": 10, "level": 2, "cash": 5, "mode": "week", "week": ["A"], "week_walks": [0]})
+	check(int(old._version) == 11 and old.get("undo") == {} and old.get("undo_used") == false and old.week == ["A"] and int(old.cash) == 5, "v10 -> v11 adds an empty, unspent undo")
+	sv.free()
+	var save: Node = root.get_node("Save")
+	save.path = "user://test_undo_v10.json"
+	save.clear()
+	var game = load("res://scenes/game.tscn").instantiate()
+	root.add_child(game)
+	await process_frame
+	game.sel = 0
+	var to: int = game.k.crew[0].at + 1
+	game.tap(game.station_rect(to).get_center())
+	game.checkpoint()
+	var raw: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(save.path))
+	raw.erase("undo")
+	raw.erase("undo_used")
+	raw["_version"] = 10
+	var f := FileAccess.open(save.path, FileAccess.WRITE)
+	f.store_string(JSON.stringify(raw))
+	f.close()
+	game = await _quit_and_continue(game, false)
+	check(game.k.crew[0].at == to and not game.undo_btn.visible, "a real v10 file loads, both keys absent, nothing to take back")
+	game.sel = 0
+	game.tap(game.station_rect(to - 1).get_center())
+	check(game.undo_btn.visible, "and the next walk can be taken back")
 	game.queue_free()
 	await process_frame
 	save.clear()

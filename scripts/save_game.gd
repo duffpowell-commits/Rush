@@ -7,7 +7,7 @@ extends Node
 ## Writes go to a temp file first, then replace the real one, so a kill mid-write can't leave
 ## a half-written save.
 
-const VERSION := 10   # 10 (Dec 1): Mon-Sat week ("mode", "week" grades); 6: paid third-cook ownership no longer expires; migrate prior hires
+const VERSION := 11   # 11 (Dec 23): this turn's UNDO ("undo", "undo_used") rides with the kitchen; 10 (Dec 1): Mon-Sat week ("mode", "week" grades); 6: paid third-cook ownership no longer expires; migrate prior hires
 # 2 (Rush, Nov 25): adds "kitchen", the service in progress; "lives" dropped
 # 3 (Rush, Nov 25 playtest): the kitchen gains a pass "window"; plates in a cook's hand move onto it
 # 5 (Rush, Nov 25): a COLD station before the pass (PASS 3 -> 4, a 4th pan); a service saved before it
@@ -123,4 +123,9 @@ func _migrate(d: Dictionary) -> Dictionary:
 		d["week"] = []
 		d["week_walks"] = []
 		d["_version"] = 10
+	if int(d.get("_version", 1)) < 11:
+		# The turn's UNDO wasn't saved before: nothing to take back, and the next move can be.
+		d["undo"] = {}
+		d["undo_used"] = false
+		d["_version"] = 11
 	return d

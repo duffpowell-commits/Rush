@@ -163,16 +163,34 @@ func state() -> Dictionary:
 	return d
 
 
-## CONTINUE hands back this turn's UNDO, or remembers it was spent. Saves from before these keys (or
-## with junk in them) just have nothing to take back; a move from another turn is never offered.
+## CONTINUE hands back this turn's UNDO, or remembers it was spent. Fails closed (Codex, #73): a damaged
+## move isn't offered, and a damaged "spent" counts as spent. A move from another turn is never offered.
 func _restore_undo(d: Dictionary) -> void:
-	_undo_used = d.get("undo_used") is bool and d.undo_used
-	var last: Variant = d.get("undo")
-	if _undo_used or not last is Dictionary or not last.get("k") is Dictionary or not last.has_all(["sel", "pick_tid", "pick_ix"]):
-		return
+	var spent: Variant = d.get("undo_used")
+	_undo_used = not spent is bool or spent
+	if not _undo_used and _undo_ok(d.get("undo")):
+		_undo = d.undo
+
+
+func _undo_ok(u: Variant) -> bool:
+	if not u is Dictionary or not u.has_all(["k", "sel", "pick_tid", "pick_ix", "guide_pick_tid", "guide_pick_ix"]) or not Kitchen.saved_ok(u.k):
+		return false
 	var was := Kitchen.new()
-	if was.from_dict(last.k) and was.service == k.service and was.turn == k.turn:
-		_undo = last
+	if not was.from_dict(u.k) or was.service != k.service or was.turn != k.turn or was.done:
+		return false
+	if was.crew.map(func(c): return c.name) != k.crew.map(func(c): return c.name):
+		return false
+	if not Kitchen.whole(u.sel) or u.sel < 0 or u.sel >= was.crew.size():
+		return false
+	for pair in [["pick_tid", "pick_ix"], ["guide_pick_tid", "guide_pick_ix"]]:   # no pick, or a dish on a ticket that's up
+		var tid: Variant = u[pair[0]]
+		var ix: Variant = u[pair[1]]
+		if not Kitchen.whole(tid) or not Kitchen.whole(ix) or ix < -1:
+			return false
+		var t := was.ticket(int(tid)) if tid != 0 else {}
+		if (tid == 0 and ix != -1) or (tid != 0 and (t.is_empty() or ix >= t.items.size())):
+			return false
+	return true
 
 
 func checkpoint() -> void:
