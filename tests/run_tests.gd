@@ -646,7 +646,7 @@ func test_rush_save_no_double_count() -> void:
 func test_save_migrates_v1() -> void:
 	var sv = load("res://scripts/save_game.gd").new()
 	var d: Dictionary = sv._migrate({"_version": 1, "level": 3, "score": 9, "lives": 2})
-	check(int(d.level) == 3 and int(d.score) == 9 and not d.has("lives") and int(d._version) == 10, "v1 -> v10")
+	check(int(d.level) == 3 and int(d.score) == 9 and not d.has("lives") and int(d._version) == 11, "v1 -> v11")
 	sv.free()
 
 
@@ -728,7 +728,7 @@ func test_save_migrates_v2() -> void:
 	kd.erase("window")
 	kd.crew[0].hand = {"tid": 1, "dish": "BURGER"}
 	var d: Dictionary = sv._migrate({"_version": 2, "level": 1, "score": 0, "kitchen": kd})
-	check(int(d._version) == 10 and d.kitchen.window.size() == 1 and d.kitchen.crew[0].hand.is_empty(), "hand -> window")
+	check(int(d._version) == 11 and d.kitchen.window.size() == 1 and d.kitchen.crew[0].hand.is_empty(), "hand -> window")
 	var b := Kitchen.new()
 	check(b.from_dict(d.kitchen) and b.window.size() == 1, "and it loads")
 	sv.free()
@@ -792,7 +792,7 @@ func test_upgrades_carry() -> void:
 		check(String(Upgrades.ALL[id].says).length() <= 26, id + " fits the button")
 	var sv = load("res://scripts/save_game.gd").new()
 	var d: Dictionary = sv._migrate({"_version": 3, "level": 2, "score": 8})
-	check(int(d._version) == 10 and int(d.cash) == 0 and (d.perks as Array).is_empty(), "v3 -> v10")
+	check(int(d._version) == 11 and int(d.cash) == 0 and (d.perks as Array).is_empty(), "v3 -> v11")
 	sv.free()
 
 
@@ -1050,7 +1050,7 @@ func test_shop_pushes_back() -> void:
 		and Upgrades.load_tickets(["meal", "lamps", "iron", "tray"]) == 0, "no purchase penalty")
 	var sv = load("res://scripts/save_game.gd").new()
 	var old: Dictionary = sv._migrate({"_version": 5, "cash": 73, "perks": ["tray"], "temp_buys": 2})
-	check(int(old._version) == 10 and old.perks == ["tray", "temp"] and old.cash == 73, "past hires unlock crew without charge")
+	check(int(old._version) == 11 and old.perks == ["tray", "temp"] and old.cash == 73, "past hires unlock crew without charge")
 	var active: Dictionary = sv._migrate({"_version": 5, "perks": ["temp"], "temp_buys": 1})
 	check(active.perks == ["temp"], "active hire migrates without duplication")
 	var legacy := Kitchen.new()
@@ -1437,7 +1437,7 @@ func test_v9_active_run_migration() -> void:
 	old.erase("walk_limit")
 	var save := {"_version": 8, "level": 1, "cash": 73, "perks": ["comps", "temp"], "kitchen": old.duplicate(true)}
 	var migrated: Dictionary = sv._migrate(save)
-	check(migrated._version == 10 and not migrated.kitchen.get("guided_opening", true) and migrated.kitchen.get("walk_limit", 0) == 4, "v8 active run gets explicit v9 fields")
+	check(migrated._version == 11 and not migrated.kitchen.get("guided_opening", true) and migrated.kitchen.get("walk_limit", 0) == 4, "v8 active run gets explicit v9 fields")
 	check(migrated.kitchen.tickets == old.tickets and migrated.kitchen.crew == old.crew and migrated.kitchen.rng == old.rng and migrated.kitchen.pans == old.pans and migrated.kitchen.incoming == old.incoming and migrated.kitchen.turn == old.turn and migrated.cash == 73, "migration preserves play state")
 	var already := k.to_dict()
 	already.guided_opening = true
@@ -1605,7 +1605,7 @@ func test_own_station_tap_feedback_spends_nothing() -> void:
 func test_v10_week_migration() -> void:
 	var sv: Node = root.get_node("Save")
 	var mid: Dictionary = sv._migrate({"_version": 9, "level": 4, "cash": 50, "perks": ["temp"]})
-	check(int(mid._version) == 10 and mid.mode == "week" and (mid.week as Array).is_empty() and int(mid.level) == 4 and mid.perks == ["temp"], "v9 Thursday save -> week")
+	check(int(mid._version) == 11 and mid.mode == "week" and (mid.week as Array).is_empty() and int(mid.level) == 4 and mid.perks == ["temp"], "v9 Thursday save -> week")
 	var late: Dictionary = sv._migrate({"_version": 9, "level": 9, "cash": 300})
 	check(late.mode == "endless" and int(late.level) == 9 and int(late.cash) == 300, "v9 service 9 save -> endless, nothing else touched")
 	var sat: Dictionary = sv._migrate({"_version": 9, "level": 6})
@@ -1820,3 +1820,826 @@ func test_lib_props_placed() -> void:
 	check(total > 0 and total <= int(budget.tris_play_total), "shelf %d tris within budget %d" % [total, int(budget.tris_play_total)])
 	scene.queue_free()
 	await process_frame
+
+
+## Vig, build 179: the opening card said Friday, but a new night starts the week on Monday.
+func test_intro_day_is_the_first_day() -> void:
+	var intro = load("res://scripts/intro.gd")
+	var first_day: String = load("res://scripts/game.gd").DAYS[0]
+	check(String(intro.CARDS[0]).to_upper().begins_with(first_day + "."), "the intro opens on %s ('%s')" % [first_day, String(intro.CARDS[0]).get_slice("\n", 0)])
+	for c in intro.CARDS:
+		for day in load("res://scripts/game.gd").DAYS:
+			check(day == first_day or not String(c).to_upper().contains(day), "no intro card names %s" % day)
+
+
+## Vig, build 179: quit and CONTINUE lost the turn's UNDO. The real screen, saved and loaded again.
+func test_undo_survives_continue() -> void:
+	var save: Node = root.get_node("Save")
+	save.path = "user://test_undo.json"
+	save.clear()
+	var game = load("res://scenes/game.tscn").instantiate()
+	root.add_child(game)
+	await process_frame
+	game.sel = 0
+	var at: int = game.k.crew[0].at
+	var ap: int = game.k.crew[0].ap
+	game.tap(game.station_rect(at + 1).get_center())
+	check(game.k.crew[0].at == at + 1 and game.undo_btn.visible, "a walk can be taken back before quitting")
+	game = await _quit_and_continue(game)
+	check(game.k.crew[0].at == at + 1 and game.k.crew[0].ap < ap, "CONTINUE keeps the walk")
+	check(game.undo_btn.visible, "UNDO is still there after CONTINUE")
+	game.undo()
+	check(game.k.crew[0].at == at and game.k.crew[0].ap == ap, "and it takes the walk back (at %d, %d moves)" % [game.k.crew[0].at, game.k.crew[0].ap])
+	# Once a turn stays once a turn: quitting doesn't hand out a second one.
+	game = await _quit_and_continue(game)
+	game.sel = 0
+	game.tap(game.station_rect(at + 1).get_center())
+	check(game.k.crew[0].at == at + 1 and not game.undo_btn.visible, "a used UNDO stays used after CONTINUE")
+	# END TURN is final, before and after a reload; the new turn gets its own UNDO.
+	game.end_turn()
+	game = await _quit_and_continue(game)
+	check(not game.undo_btn.visible, "nothing to take back at the start of a turn")
+	game.sel = 0
+	var here: int = game.k.crew[0].at
+	game.tap(game.station_rect(here - 1).get_center())
+	check(game.k.crew[0].at == here - 1 and game.undo_btn.visible, "the next turn's UNDO works")
+	# Saves without the new keys, or with junk in them, load with no UNDO and lose nothing else.
+	for junk in [null, {}, "x", {"k": {}}, {"k": 3}]:
+		game.checkpoint()
+		var d: Dictionary = save.read()
+		d.erase("undo")   # a v11 save with the key torn out
+		if junk != null:
+			d["undo"] = junk
+		save.write(d)
+		game = await _quit_and_continue(game, false)
+		check(game.k.crew[0].at == here - 1 and not game.undo_btn.visible, "a save with undo=%s still loads" % [junk])
+	# A move from another turn is never offered.
+	var old: Dictionary = game._snap()
+	game.end_turn()
+	game.checkpoint()
+	var stale: Dictionary = save.read()
+	stale["undo"] = old
+	save.write(stale)
+	game = await _quit_and_continue(game, false)
+	check(not game.undo_btn.visible, "last turn's move can't be taken back")
+	game.queue_free()
+	await process_frame
+	save.clear()
+	save.path = "user://run.json"
+
+
+## Codex review of #73: a damaged save never hands back a move. Each case is one field gone wrong in a real save.
+func test_undo_fails_closed_on_a_damaged_save() -> void:
+	var save: Node = root.get_node("Save")
+	save.path = "user://test_undo_bad.json"
+	save.clear()
+	var game = load("res://scenes/game.tscn").instantiate()
+	root.add_child(game)
+	await process_frame
+	game.sel = 0
+	var to: int = game.k.crew[0].at + 1
+	game.tap(game.station_rect(to).get_center())
+	game.checkpoint()
+	var good: Dictionary = save.read()
+	check(good.undo.k is Dictionary and good.undo_used == false, "the save holds the move and says it's unspent")
+	var tid: int = int(good.kitchen.tickets[0].id)
+	var bad := {
+		"sel past the crew": func(d): d.undo.sel = 9,
+		"sel below zero": func(d): d.undo.sel = -1,
+		"sel a word": func(d): d.undo.sel = "0",
+		"sel a fraction": func(d): d.undo.sel = 0.5,
+		"sel gone": func(d): d.undo.erase("sel"),
+		"a ticket that isn't there": func(d): d.undo.pick_tid = 4242,
+		"a dish past the ticket": func(d): d.undo.pick_tid = tid; d.undo.pick_ix = 99,
+		"a dish on no ticket": func(d): d.undo.pick_tid = 0; d.undo.pick_ix = 0,
+		"pick_tid a list": func(d): d.undo.pick_tid = [],
+		"guide ticket gone wrong": func(d): d.undo.guide_pick_tid = {},
+		"guide dish past the ticket": func(d): d.undo.guide_pick_tid = tid; d.undo.guide_pick_ix = 99,
+		"crew a number": func(d): d.undo.k.crew = 3,
+		"a cook with no station": func(d): d.undo.k.crew[0].erase("at"),
+		"a cook off the line": func(d): d.undo.k.crew[0].at = 40,
+		"a cook short": func(d): d.undo.k.crew.pop_back(),
+		"another cook's name": func(d): d.undo.k.crew[0].name = "NOBODY",
+		"tickets a word": func(d): d.undo.k.tickets = "none",
+		"a ticket with no dishes": func(d): d.undo.k.tickets[0].erase("items"),
+		"pans short": func(d): d.undo.k.pans.pop_back(),
+		"a pan half there": func(d): d.undo.k.pans[0] = {"tid": 1},
+		"perks a number": func(d): d.undo.k.crew[0].perks = 7,
+		"a perk nobody sells": func(d): d.undo.k.crew[0].perks = ["flying"],
+		"a dish off the menu": func(d): d.undo.k.tickets[0].items[0].dish = "SUSHI",
+		"a dish in no known state": func(d): d.undo.k.tickets[0].items[0].state = "eaten",
+		"prep at no station": func(d): d.undo.k.tickets[0].items[0].needs = 40,
+		"a pan cooking nothing known": func(d): d.undo.k.pans[0] = {"tid": 1, "dish": "SUSHI", "left": 1, "sat": 0},
+		"an unknown plate on the pass": func(d): d.undo.k.window = [{"tid": 1, "dish": "SUSHI"}],
+		"an unknown plate in hand": func(d): d.undo.k.crew[0].hand = {"tid": 1, "dish": "SUSHI"},
+		"a twist that isn't one": func(d): d.undo.k.event = "flood",
+		"spent, a word": func(d): d.undo_used = "no",
+		"spent, a number": func(d): d.undo_used = 0,
+		"spent, null": func(d): d.undo_used = null,
+		"spent": func(d): d.undo_used = true,
+	}
+	for what in bad:
+		var d: Dictionary = good.duplicate(true)
+		bad[what].call(d)
+		save.write(d)
+		game = await _quit_and_continue(game, false)
+		check(game.k.crew[0].at == to and not game.undo_btn.visible, "no UNDO, and the service still loads: %s" % what)
+		game.undo()
+		check(game.k.crew[0].at == to, "undo() does nothing: %s" % what)
+		if str(what).begins_with("spent"):   # can't tell, or spent: none for the rest of this turn
+			game.sel = 0
+			game.tap(game.station_rect(to - 1).get_center())
+			check(game.k.crew[0].at == to - 1 and not game.undo_btn.visible, "and the next walk gets none: %s" % what)
+	save.write(good)
+	game = await _quit_and_continue(game, false)
+	check(game.undo_btn.visible, "the undamaged save still offers it")
+	game.queue_free()
+	await process_frame
+	save.clear()
+	save.path = "user://run.json"
+
+
+## The check must never turn away a real save: every minute of 90 bot services, every twist, through JSON.
+func test_saved_ok_accepts_every_real_service() -> void:
+	var minutes := 0
+	var refused := 0
+	for n in range(1, 10):
+		for sd in 10:
+			var k := Kitchen.new()
+			k.hires = sd % 2
+			k.batch = 1 + sd % 2
+			k.start(n, sd + 31)
+			var guard := 0
+			while not k.done and guard < 80:
+				k.bot_turn()
+				minutes += 1
+				if not Kitchen.saved_ok(JSON.parse_string(JSON.stringify(k.to_dict()))) or not Kitchen.saved_ok(k.to_dict()):
+					refused += 1
+				k.end_turn()
+				guard += 1
+	check(minutes > 900 and refused == 0, "%d of %d real minutes refused" % [refused, minutes])
+
+
+## A version 10 save (no undo keys) picks its service back up with nothing to take back, and the next move is free to undo.
+func test_v11_undo_migration() -> void:
+	var sv = load("res://scripts/save_game.gd").new()
+	var old: Dictionary = sv._migrate({"_version": 10, "level": 2, "cash": 5, "mode": "week", "week": ["A"], "week_walks": [0]})
+	check(int(old._version) == 11 and old.get("undo") == {} and old.get("undo_used") == false and old.week == ["A"] and int(old.cash) == 5, "v10 -> v11 adds an empty, unspent undo")
+	sv.free()
+	var save: Node = root.get_node("Save")
+	save.path = "user://test_undo_v10.json"
+	save.clear()
+	var game = load("res://scenes/game.tscn").instantiate()
+	root.add_child(game)
+	await process_frame
+	game.sel = 0
+	var to: int = game.k.crew[0].at + 1
+	game.tap(game.station_rect(to).get_center())
+	game.checkpoint()
+	var raw: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(save.path))
+	raw.erase("undo")
+	raw.erase("undo_used")
+	raw["_version"] = 10
+	var f := FileAccess.open(save.path, FileAccess.WRITE)
+	f.store_string(JSON.stringify(raw))
+	f.close()
+	game = await _quit_and_continue(game, false)
+	check(game.k.crew[0].at == to and not game.undo_btn.visible, "a real v10 file loads, both keys absent, nothing to take back")
+	game.sel = 0
+	game.tap(game.station_rect(to - 1).get_center())
+	check(game.undo_btn.visible, "and the next walk can be taken back")
+	game.queue_free()
+	await process_frame
+	save.clear()
+	save.path = "user://run.json"
+
+
+## Vig, build 181: closing the browser tab without PAUSE lost the last walk, or the last minute. Every move saves
+## at once now, so this drops the screen cold after each one: no pause, no quit, no focus change.
+func test_every_move_is_saved_at_once() -> void:
+	var save: Node = root.get_node("Save")
+	save.path = "user://test_cold_close.json"
+	save.clear()
+	var game = load("res://scenes/game.tscn").instantiate()
+	root.add_child(game)
+	await process_frame
+	game.k.guided_opening = false
+	game.sel = 0
+	var at: int = game.k.crew[0].at
+	game.tap(game.station_rect(at + 1).get_center())
+	game = await _quit_and_continue(game, false)
+	check(game.k.crew[0].at == at + 1 and game.undo_btn.visible, "a walk is kept, with its UNDO")
+	game.undo()
+	game = await _quit_and_continue(game, false)
+	check(game.k.crew[0].at == at and not game.undo_btn.visible and game._undo_used, "an UNDO is kept, and stays spent")
+	game.sel = 0
+	var what: String = game.k.action_here(0)
+	game.act()
+	check(what == "FIRE" and not game.k.pans[at].is_empty(), "a pan goes on (%s)" % what)
+	game = await _quit_and_continue(game, false)
+	check(not game.k.pans[at].is_empty() and int(game.k.pans[at].by) == 0, "a fired pan is kept")
+	var clocks: Array = game.k.tickets.map(func(t): return t.time)
+	game.end_turn()
+	var after: Array = game.k.tickets.map(func(t): return t.time)
+	game = await _quit_and_continue(game, false)
+	check(game.k.turn == 1 and game.k.tickets.map(func(t): return t.time) == after and after != clocks, "an ended minute is kept: %s, clocks %s" % [game.k.clock(), after])
+	check(not game.undo_btn.visible, "and the ended turn can't be taken back")
+	game.over = true
+	save.clear()
+	game._after_move()
+	check(not save.exists(), "a redraw alone never writes a save (GAME OVER stays cleared)")
+	game.queue_free()
+	await process_frame
+	save.clear()
+	save.path = "user://run.json"
+
+
+## A stand-in for the browser's own storage, which keeps a save the moment it's handed over.
+class FakeStorage:
+	var kept := {}
+	var full := false    # no room: a write is refused, a removal still works
+	var stuck := false   # and a removal is refused too
+	func put(key: String, text: String) -> bool:
+		if full:
+			return false
+		kept[key] = text
+		return true
+	func drop(key: String) -> void:
+		if not stuck:
+			kept.erase(key)
+	func fetch(key: String) -> String:
+		return kept.get(key, "")
+
+
+## Vig, build 182: a browser writes user:// a moment late, so a tab closed right after FIRE went back a move.
+## The save goes to the browser's own storage too, and the newest one wins.
+func test_browser_save_wins_when_the_file_is_late() -> void:
+	var sv = load("res://scripts/save_game.gd").new()
+	sv.path = "user://test_mirror.json"
+	var store := FakeStorage.new()
+	sv.browser_put = store.put
+	sv.browser_get = store.fetch
+	sv.clear()
+	check(not sv.exists() and sv.read().is_empty(), "nothing saved yet")
+	check(sv.write({"level": 1, "score": 1}), "first save")
+	var late := FileAccess.get_file_as_string(sv.path)   # what the tab's disk still holds after a cold close
+	check(sv.write({"level": 1, "score": 2}), "second save")
+	_put_text(sv.path, late)
+	check(int(sv.read().score) == 2, "the browser's newer save wins over a late file")
+	# Storage blocked (private mode) or full: the file is newer, and it wins.
+	store.full = true
+	check(sv.write({"level": 1, "score": 3}), "blocked storage still saves to the file")
+	check(int(sv.read().score) == 3, "and the newer file wins")
+	store.full = false
+	# GAME OVER clears it. A late file must not bring the lost night back.
+	var lost := FileAccess.get_file_as_string(sv.path)
+	sv.clear()
+	_put_text(sv.path, lost)
+	check(not sv.exists() and sv.read().is_empty(), "a cleared night stays cleared")
+	check(sv.write({"level": 1, "score": 4}) and sv.exists() and int(sv.read().score) == 4, "the next night saves over it")
+	# A new page load starts with no memory of the count.
+	var again = load("res://scripts/save_game.gd").new()
+	again.path = sv.path
+	again.browser_put = store.put
+	again.browser_get = store.fetch
+	check(again.write({"level": 1, "score": 5}) and int(again.read().score) == 5, "a fresh page's first save is still the newest")
+	store.kept[store.kept.keys()[0]] = "{broken"
+	check(int(again.read().score) == 5, "junk in the browser's storage falls back to the file")
+	again.clear()
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(sv.path))
+	sv.free()
+	again.free()
+
+
+## One browser tab: its own Save and its own file, on the storage both tabs share.
+func _tab(store: FakeStorage, file: String) -> Node:
+	var sv = load("res://scripts/save_game.gd").new()
+	sv.path = "user://%s/run.json" % file
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("user://" + file))
+	sv.browser_put = store.put
+	sv.browser_get = store.fetch
+	sv.browser_drop = store.drop
+	return sv
+
+
+func _drop_tab(sv: Node) -> void:
+	for p in [sv.path, sv.path + ".tmp"]:
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(p))
+	sv.free()
+
+
+## Codex/Vig, build 183: GAME OVER cleared the file, but a browser that refused the "cleared" marker still held the
+## lost night, and CONTINUE came back.
+func test_clear_sticks_when_the_browser_refuses() -> void:
+	for stuck in [false, true]:
+		var store := FakeStorage.new()
+		var sv := _tab(store, "tab_a")
+		check(sv.write({"level": 1, "score": 7}), "a night is saved")
+		store.full = true
+		store.stuck = stuck
+		check(sv.clear(), "a refused marker: the night is still cleared, and clear() says so (stuck %s)" % stuck)
+		check(not sv.exists() and sv.read().is_empty(), "no CONTINUE (stuck %s)" % stuck)
+		var again := _tab(store, "tab_a")   # a new page on the same storage
+		check(not again.exists() and again.read().is_empty(), "and none after a reload (stuck %s)" % stuck)
+		again.free()
+		_drop_tab(sv)
+
+
+## Codex, build 184: an erase that nothing would take had already thrown the file away, and only this page knew.
+## Now the night stays whole until something durable says it's gone, and a refusal is a refusal on every page.
+func test_a_refused_clear_keeps_the_night() -> void:
+	for stuck in [false, true]:
+		var store := FakeStorage.new()
+		var sv := _tab(store, "tab_a")
+		check(sv.write({"level": 1, "score": 8}), "a night is saved")
+		var file := FileAccess.get_file_as_string(sv.path)
+		store.full = true
+		store.stuck = stuck
+		var tmp := ProjectSettings.globalize_path(sv.path + ".tmp")
+		DirAccess.make_dir_absolute(tmp)   # and the file can't be replaced either
+		check(not sv.clear() and not sv.stale, "nothing would take the erase: clear() says so (stuck %s)" % stuck)
+		check(FileAccess.get_file_as_string(sv.path) == file, "the last good file is untouched (stuck %s)" % stuck)
+		check(sv.exists() and int(sv.read().get("score", -1)) == 8, "the night is still there on this page (stuck %s)" % stuck)
+		var fresh := _tab(store, "tab_a")
+		check(fresh.exists() and int(fresh.read().get("score", -1)) == 8, "and on a new one (stuck %s)" % stuck)
+		fresh.free()
+		DirAccess.remove_absolute(tmp)
+		check(sv.clear(), "once there's room it goes (stuck %s)" % stuck)
+		fresh = _tab(store, "tab_a")
+		check(not sv.exists() and not fresh.exists() and fresh.read().is_empty(), "everywhere (stuck %s)" % stuck)
+		fresh.free()
+		_drop_tab(sv)
+
+
+## Vig, build 186: a tab closed at GAME OVER left the disk's file a save behind the browser's marker, and it stayed
+## behind. If the browser's storage went away later, that file would have brought the lost night back.
+func test_a_new_page_brings_the_file_up_to_date() -> void:
+	for lost in [true, false]:
+		var store := FakeStorage.new()
+		var sv := _tab(store, "tab_a")
+		sv.write({"level": 1, "score": 1})
+		sv.write({"level": 1, "score": 2})
+		var late := FileAccess.get_file_as_string(sv.path)
+		if lost:
+			sv.clear()
+		else:
+			sv.write({"level": 1, "score": 3})
+		_put_text(sv.path, late)   # the tab closed before the last file reached the disk
+		var page := _tab(store, "tab_a")
+		page.settle()   # what the next page does as it opens, before anything is tapped
+		store.kept.clear()   # later, the browser's storage is wiped
+		var after := _tab(store, "tab_a")
+		if lost:
+			check(not after.exists() and after.read().is_empty(), "the lost night stays lost on the file alone")
+		else:
+			check(int(after.read().get("score", -1)) == 3, "the last move is kept on the file alone")
+		for x in [page, after]:
+			x.free()
+		_drop_tab(sv)
+	# It only ever copies the newest: a file ahead of the browser, or a damaged browser copy, changes nothing.
+	var store := FakeStorage.new()
+	var sv := _tab(store, "tab_a")
+	sv.write({"level": 1, "score": 1})
+	store.full = true
+	sv.write({"level": 1, "score": 2})
+	var ahead := FileAccess.get_file_as_string(sv.path)
+	sv.settle()
+	check(FileAccess.get_file_as_string(sv.path) == ahead, "a file ahead of the browser is left alone")
+	store.kept[store.kept.keys()[0]] = "{broken"
+	sv.settle()
+	check(FileAccess.get_file_as_string(sv.path) == ahead, "and a damaged browser copy never replaces it")
+	store.kept.clear()
+	sv.settle()
+	check(FileAccess.get_file_as_string(sv.path) == ahead, "nor does an empty one")
+	_drop_tab(sv)
+
+
+## A Save whose last step, putting the new file in the old one's place, can be made to fail.
+class StuckFile extends "res://scripts/save_game.gd":
+	var refuse := false
+	var old_there := true   # was the old file still in place each time a new one was about to replace it?
+	func _rename(from: String, to: String) -> Error:
+		if not FileAccess.file_exists(path):
+			old_there = false
+		return FAILED if refuse else super(from, to)
+
+
+## Codex, build 185: the old file was deleted before the new one took its place, so a failure in between lost both.
+func test_a_failed_replace_keeps_the_old_file() -> void:
+	var sv := StuckFile.new()
+	sv.path = "user://test_replace.json"
+	sv.clear()
+	check(sv.write({"level": 1, "score": 1}), "a first save")
+	sv.old_there = true
+	check(sv.write({"level": 1, "score": 2}) and sv.old_there, "the old file is there right up to the moment the new one replaces it")
+	sv.refuse = true
+	check(not sv.write({"level": 1, "score": 3}), "a replace that fails says so")
+	check(FileAccess.file_exists(sv.path) and int(sv.read().get("score", -1)) == 2, "and the last good save is still there")
+	check(not FileAccess.file_exists(sv.path + ".tmp"), "with nothing half-done beside it")
+	sv.refuse = false
+	check(sv.write({"level": 1, "score": 4}) and int(sv.read().score) == 4, "and it recovers")
+	sv.clear()
+	sv.free()
+
+
+## Codex, build 185: the browser holds the only up-to-date night, and nothing will take the erase. Its save used to be
+## taken out to make room, and couldn't always be put back.
+func test_a_refused_clear_never_drops_the_only_copy() -> void:
+	for has_old_file in [false, true]:
+		var store := FakeStorage.new()
+		var sv := StuckFile.new()
+		sv.path = "user://test_only_copy.json"
+		sv.browser_put = store.put
+		sv.browser_get = store.fetch
+		sv.browser_drop = store.drop
+		check(sv.write({"level": 1, "score": 1}), "a first move")
+		sv.refuse = true
+		check(sv.write({"level": 1, "score": 2}), "the browser alone has the next one")
+		if not has_old_file:
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(sv.path))
+		var newest: String = store.kept.values()[0]
+		store.full = true   # no room for the marker; taking the save out would work, and putting it back wouldn't
+		check(not sv.clear(), "the erase is refused (old file %s)" % has_old_file)
+		check(store.kept.values() == [newest], "the browser's copy was never touched (old file %s)" % has_old_file)
+		var fresh := StuckFile.new()
+		fresh.path = sv.path
+		fresh.browser_put = store.put
+		fresh.browser_get = store.fetch
+		fresh.browser_drop = store.drop
+		check(fresh.exists() and int(fresh.read().get("score", -1)) == 2, "a new page still has the newest move (old file %s)" % has_old_file)
+		check(fresh.clear() and not fresh.exists() and store.kept.is_empty(), "once the file can take it, the night goes, and the browser's copy with it")
+		fresh.free()
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(sv.path))
+		sv.free()
+
+
+## Codex, build 184: saves the browser refused still moved this tab's count on, past the other tab's newer save.
+func test_refused_saves_dont_hide_another_tab() -> void:
+	var store := FakeStorage.new()
+	var a := _tab(store, "tab_a")
+	var b := _tab(store, "tab_b")
+	a.write({"level": 1, "score": 1})
+	b.read()
+	store.full = true
+	for i in 6:
+		check(a.write({"level": 1, "score": 2 + i}) and not a.stale, "the browser is full for a while: A saves to its file")
+	var again := _tab(store, "tab_a")
+	check(int(again.read().score) == 7, "a reload finds A's file, newer than the browser's copy")
+	again.free()
+	store.full = false
+	check(b.write({"level": 1, "score": 30}), "B gets the next save in")
+	check(not a.write({"level": 1, "score": 9}) and a.stale, "A sees B's save, however many of its own were refused")
+	check(not a.clear() and a.stale and int(b.read().score) == 30, "and can't erase it")
+	again = _tab(store, "tab_a")
+	check(int(again.read().score) == 30, "a reload of A picks B's night, not its own higher count")
+	again.free()
+	check(int(a.read().score) == 30 and a.write({"level": 1, "score": 31}) and not a.stale, "CONTINUE in A recovers: it takes up B's night and saves")
+	check(not b.write({"level": 1, "score": 32}) and b.stale and int(b.read().score) == 31, "and B is the one behind")
+	# The same for an erase that only the file took.
+	store.full = true
+	store.stuck = true
+	b.read()
+	check(b.clear() and not b.exists(), "B's erase goes in its file")
+	store.full = false
+	check(int(a.read().score) == 31 and a.write({"level": 1, "score": 40}), "A plays on")
+	check(b.exists() and int(b.read().score) == 40, "and B's old marker doesn't hide A's newer night")
+	_drop_tab(a)
+	_drop_tab(b)
+
+
+## Vig, build 184: GAME OVER logged "Failed to save IDB file system: undefined". The browser copies files to disk in the
+## background, listing them first and reading them a moment later: a file deleted in between fails the whole copy.
+## So in a browser the marker replaces the file, and nothing is ever deleted under it.
+func test_a_browser_erase_never_deletes_the_file() -> void:
+	var store := FakeStorage.new()
+	var sv := _tab(store, "tab_a")
+	check(sv.write({"level": 1, "score": 5}) and sv.clear() and not sv.exists(), "a night is saved, then lost")
+	check(FileAccess.file_exists(sv.path), "the file is still there for the copy to read")
+	var left: Variant = JSON.parse_string(FileAccess.get_file_as_string(sv.path)) if FileAccess.file_exists(sv.path) else {}
+	check(left is Dictionary and left.get("_cleared") == true and not left.has("score"), "and it says the night is gone")
+	store.kept.clear()   # even if the browser's copy is lost
+	var fresh := _tab(store, "tab_a")
+	check(not fresh.exists() and fresh.read().is_empty() and fresh.write({"level": 1, "score": 6}), "a new page finds no night, and can save the next one")
+	fresh.free()
+	_drop_tab(sv)
+
+
+## Two tabs share the browser's storage. The one left behind must not save over the other's newer night, or over
+## its erase. Taking the night up again (CONTINUE) is what makes a tab current.
+func test_a_stale_tab_never_overwrites_a_newer_save() -> void:
+	var store := FakeStorage.new()
+	var a := _tab(store, "tab_a")
+	var b := _tab(store, "tab_b")
+	check(a.write({"level": 1, "score": 1}) and int(b.read().score) == 1, "B opens the night A saved")
+	for i in 5:
+		check(b.write({"level": 1, "score": 10 + i}), "B plays on")
+	check(not a.write({"level": 1, "score": 2}) and a.stale, "A's older night is refused, and A knows why")
+	check(int(b.read().score) == 14 and int(a.read().score) == 14, "B's newer night is kept")
+	check(b.write({"level": 1, "score": 15}) and not a.clear() and a.stale, "A's GAME OVER can't erase B's newer night")
+	check(int(b.read().score) == 15 and b.exists(), "it's still there")
+	check(int(a.read().score) == 15 and a.write({"level": 1, "score": 16}) and not a.stale, "CONTINUE in A picks up the newest, and A can save again")
+	check(not b.write({"level": 1, "score": 3}) and b.stale, "now B is the one left behind")
+	check(int(b.read().score) == 16 and b.clear(), "B takes it up, then loses the night")
+	check(not a.write({"level": 1, "score": 17}) and a.stale and not a.exists(), "A can't bring an erased night back")
+	# The same number from two tabs at once: the one that isn't in the storage is the stale one.
+	a.read()
+	b.read()
+	check(a.write({"level": 1, "score": 20}) and not b.write({"level": 1, "score": 21}) and int(b.read().score) == 20, "a tie goes to the save that landed")
+	_drop_tab(a)
+	_drop_tab(b)
+
+
+## A record that parses isn't always a save. The newest whole one wins, whichever place holds it.
+func test_a_damaged_newer_record_loses_to_a_whole_one() -> void:
+	var store := FakeStorage.new()
+	var sv := _tab(store, "tab_a")
+	var k := Kitchen.new()
+	k.start(1, 5)
+	k.fire(0)
+	check(sv.write({"level": 1, "score": 3, "cash": 40, "perks": ["tray"], "kitchen": k.to_dict()}), "a whole night in both places")
+	var key: String = store.kept.keys()[0]
+	var good: String = store.kept[key]
+	var hurt := {
+		"nothing but a number": func(d): for x in d.keys(): if x != "_n": d.erase(x),
+		"level gone": func(d): d.erase("level"),
+		"level zero": func(d): d.level = 0,
+		"level as text": func(d): d.level = "one",
+		"cash gone": func(d): d.erase("cash"),
+		"cash as a list": func(d): d.cash = [],
+		"perks as text": func(d): d.perks = "tray",
+		"a perk that's a number": func(d): d.perks = [4],
+		"cook perks as a list": func(d): d.cook_perks = [],
+		"a cook's perks as text": func(d): d.cook_perks = {"DEV": "walk"},
+		"week as text": func(d): d.week = "A",
+		"version as a list": func(d): d._version = [],
+		"version zero": func(d): d._version = 0,
+		"cleared as text": func(d): d._cleared = "yes",
+		"kitchen as text": func(d): d.kitchen = "open",
+		"no crew": func(d): d.kitchen.erase("crew"),
+		"a pan that's a number": func(d): d.kitchen.pans[0] = 3,
+		"a ticket with no items": func(d): d.kitchen.tickets[0].erase("items"),
+		"another service's kitchen": func(d): d.kitchen.service = 4,
+	}
+	for what in hurt:
+		for in_browser in [true, false]:
+			var d: Dictionary = JSON.parse_string(good)
+			d["_n"] = int(d._n) + 5
+			hurt[what].call(d)
+			store.kept[key] = JSON.stringify(d) if in_browser else good
+			_put_text(sv.path, good if in_browser else JSON.stringify(d))
+			var got: Dictionary = sv.read()
+			check(int(got.get("cash", -1)) == 40 and got.get("kitchen", {}) is Dictionary and Kitchen.saved_ok(got.get("kitchen")), "%s, newer in %s: the whole save wins" % [what, "the browser" if in_browser else "the file"])
+			var next := _tab(store, "tab_a")
+			next.read()
+			check(next.write({"level": 1, "score": 4}) and int(next.read().score) == 4, "and the next save sticks (%s)" % what)
+			next.free()
+	# A number that isn't one can't win, or push the count out of range.
+	for bad in [-3, 0.5, "9", [], 1e300]:
+		var d: Dictionary = JSON.parse_string(good)
+		d["_n"] = bad
+		d["score"] = 99
+		store.kept[key] = JSON.stringify(d)
+		_put_text(sv.path, good)
+		check(int(sv.read().get("score", -1)) == 3, "a save numbered %s is damaged" % [bad])
+	# Only the kitchen is hurt, everywhere: the week, bank and upgrades are kept, and the service starts fresh.
+	var half: Dictionary = JSON.parse_string(good)
+	half.kitchen.pans[0] = 3
+	store.kept[key] = JSON.stringify(half)
+	_put_text(sv.path, JSON.stringify(half))
+	var week: Dictionary = sv.read()
+	check(int(week.get("cash", -1)) == 40 and week.get("perks") == ["tray"] and not week.has("kitchen") and not week.has("undo"), "a hurt kitchen costs the service, not the week")
+	# Everything is hurt: the title still says so, and a new night saves over it.
+	store.kept[key] = "{broken"
+	_put_text(sv.path, "[1, 2]")
+	check(sv.exists() and sv.read().is_empty(), "nothing readable: SAVED NIGHT UNREADABLE, not a silent NEW GAME")
+	check(sv.write({"level": 1, "score": 6}) and int(sv.read().score) == 6, "and the next night saves over it")
+	_drop_tab(sv)
+
+
+## Old saves have no number and fewer keys. Every version still loads, from the file or the browser, and never as damaged.
+func test_old_saves_are_not_called_damaged() -> void:
+	var store := FakeStorage.new()
+	var sv := _tab(store, "tab_a")
+	var k := Kitchen.new()
+	k.start(3, 9)
+	k.fire(0)
+	k.end_turn()
+	for v in range(1, 11):
+		var d := {"_version": v, "level": 3, "score": 9}
+		if v < 2:
+			d["lives"] = 2
+		if v >= 2:
+			var kd: Dictionary = JSON.parse_string(JSON.stringify(k.to_dict()))
+			if v < 3:
+				kd.erase("window")
+			if v < 5:
+				kd.erase("all_open")
+				kd.pans.pop_back()
+				for c in kd.crew:
+					c.at = mini(int(c.at), 3)
+			if v < 9:
+				kd.erase("guided_opening")
+				kd.erase("walk_limit")
+			d["kitchen"] = kd
+		if v >= 4:
+			d["cash"] = 73
+			d["perks"] = ["temp"]
+		if v >= 7:
+			d["cook_xp"] = {"DEV": 4}
+		if v >= 8:
+			d["chef_pressure"] = 1
+		if v >= 10:
+			d["mode"] = "week"
+			d["week"] = ["A", "B"]
+			d["week_walks"] = [0, 1]
+		_put_text(sv.path, JSON.stringify(d))
+		store.kept.clear()
+		var got: Dictionary = sv.read()
+		check(sv.exists() and int(got.get("level", 0)) == 3 and int(got.get("_version", 0)) == sv.VERSION, "v%d loads" % v)
+		check(v < 2 or Kitchen.saved_ok(got.get("kitchen")), "v%d keeps its service" % v)
+		check(v < 4 or int(got.get("cash", 0)) == 73, "v%d keeps its bank" % v)
+	_drop_tab(sv)
+
+
+## The player hears which one it is, GAME OVER in a stale tab leaves the newer night alone, and NEW WEEK or RETRY
+## there goes to the title instead of dropping them into the other tab's night.
+func test_stale_tab_says_so_in_the_game() -> void:
+	var save: Node = root.get_node("Save")
+	var kept_settings := _loss_settings()   # a lost night eases the house and counts a best night
+	var store := FakeStorage.new()
+	save.path = "user://test_stale_game.json"
+	save.browser_put = store.put
+	save.browser_get = store.fetch
+	save.browser_drop = store.drop
+	save.clear()
+	var game = load("res://scenes/game.tscn").instantiate()
+	root.add_child(game)
+	await process_frame
+	var b := _tab(store, "tab_b")
+	b.path = "user://tab_b/test_stale_game.json"   # the storage key is the file's name
+	check(not b.read().is_empty() and b.write({"level": 2, "score": 30, "cash": 12}), "another tab plays on")
+	game.sel = 0
+	game.tap(game.station_rect(1).get_center())
+	check(game.note.text.contains("CHANGED IN ANOTHER TAB"), "the status line says why ('%s')" % game.note.text)
+	check(int(b.read().score) == 30, "the newer night is untouched")
+	game.game_over()
+	check(b.exists() and int(b.read().get("score", 0)) == 30, "GAME OVER here doesn't erase it")
+	check(_says(game, "ANOTHER TAB"), "and says so on the sheet")
+	check(game.next_scene(save.clear()) == "res://scenes/title.tscn" and game.next_scene(true) == "res://scenes/game.tscn", "NEW WEEK and RETRY go to the title")
+	game.queue_free()
+	await process_frame
+	b.clear()
+	_drop_tab(b)
+	save.browser_put = Callable()
+	save.browser_get = Callable()
+	save.browser_drop = Callable()
+	save.clear()
+	_restore_settings(kept_settings)
+	save.path = "user://run.json"
+
+
+## An erase the storage refuses is said out loud, at GAME OVER and on the title, and the night is still offered.
+func test_a_refused_erase_is_shown() -> void:
+	var save: Node = root.get_node("Save")
+	var kept_settings := _loss_settings()   # a lost night eases the house and counts a best night
+	var store := FakeStorage.new()
+	save.path = "user://test_refused_erase.json"
+	save.browser_put = store.put
+	save.browser_get = store.fetch
+	save.browser_drop = store.drop
+	save.clear()
+	var game = load("res://scenes/game.tscn").instantiate()
+	root.add_child(game)
+	await process_frame
+	store.full = true
+	store.stuck = true
+	var tmp := ProjectSettings.globalize_path(save.path + ".tmp")
+	DirAccess.make_dir_absolute(tmp)
+	game.game_over()
+	check(_says(game, "NOT ERASED"), "GAME OVER says the night wasn't erased")
+	check(game.next_scene(save.clear()) == "res://scenes/title.tscn", "NEW WEEK goes to the title, not back into the lost night")
+	game.queue_free()
+	await process_frame
+	var title = load("res://scenes/title.tscn").instantiate()
+	root.add_child(title)
+	await process_frame
+	title._discard_and_play()
+	await process_frame
+	check(_says(title, "NOT DISCARDED") and title.find_child("Continue", true, false) != null, "the title says so too, and still offers CONTINUE")
+	check(not root.get_node("Loader").busy(), "and doesn't start a game over it")
+	DirAccess.remove_absolute(tmp)
+	title.queue_free()
+	await process_frame
+	store.full = false
+	save.clear()
+	save.browser_put = Callable()
+	save.browser_get = Callable()
+	save.browser_drop = Callable()
+	save.clear()
+	_restore_settings(kept_settings)
+	save.path = "user://run.json"
+
+
+func _loss_settings() -> Dictionary:
+	var st: Node = root.get_node("Settings")
+	var was := {}
+	for key in ["house_ease", "best_service", "best_tickets"]:
+		was[key] = st.get_value(key)
+	return was
+
+
+func _restore_settings(was: Dictionary) -> void:
+	for key in was:
+		root.get_node("Settings").set_value(key, was[key])
+
+
+func _says(under: Node, words: String) -> bool:
+	return under.find_children("*", "Label", true, false).any(func(l): return not l.is_queued_for_deletion() and l.is_visible_in_tree() and l.text.to_upper().contains(words))
+
+
+## A save that can't be written keeps the last good one, and says no.
+func test_failed_write_keeps_the_last_save() -> void:
+	var sv = load("res://scripts/save_game.gd").new()
+	sv.path = "user://test_nowrite.json"
+	sv.clear()
+	check(sv.write({"score": 1}), "a good save")
+	DirAccess.make_dir_absolute(ProjectSettings.globalize_path(sv.path + ".tmp"))   # a folder where the temp file goes: the write must fail
+	check(not sv.write({"score": 2}), "a failed write says so")
+	check(int(sv.read().score) == 1, "and the last good save is still there")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(sv.path + ".tmp"))
+	check(sv.write({"score": 3}) and int(sv.read().score) == 3, "and it recovers")
+	sv.clear()
+	sv.free()
+
+
+## The player hears about it: the status line says NOT SAVED until a save works again.
+func test_not_saved_is_shown() -> void:
+	var save: Node = root.get_node("Save")
+	save.path = "user://test_notsaved.json"
+	save.clear()
+	var game = load("res://scenes/game.tscn").instantiate()
+	root.add_child(game)
+	await process_frame
+	game.sel = 0
+	DirAccess.make_dir_absolute(ProjectSettings.globalize_path(save.path + ".tmp"))
+	game.tap(game.station_rect(1).get_center())
+	check(game.k.crew[0].at == 1 and game.note.text.contains("NOT SAVED"), "a failed save shows ('%s')" % game.note.text)
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(save.path + ".tmp"))
+	game.act()
+	check(not game.note.text.contains("NOT SAVED") and int(save.read().kitchen.pans[1].tid) > 0, "the next good save clears it ('%s')" % game.note.text)
+	game.queue_free()
+	await process_frame
+	save.clear()
+	save.path = "user://run.json"
+
+
+## The save is written before the sparks and sounds, so nothing the player sees is ahead of it. And CONTINUE keeps
+## the cook you had picked (Vig, build 182: MO came back as DEV).
+func test_saved_before_feedback_and_picked_cook_kept() -> void:
+	var save: Node = root.get_node("Save")
+	save.path = "user://test_order.json"
+	save.clear()
+	var game = load("res://scenes/game.tscn").instantiate()
+	root.add_child(game)
+	await process_frame
+	game.sel = 0
+	var seen := []
+	var spy := func(): seen.append(not (save.read().kitchen.pans[0] as Dictionary).is_empty() and game.fx.is_empty())
+	game.saved.connect(spy)
+	game.act()
+	check(seen.size() > 0 and seen[0] and game.fx.size() > 0, "FIRE was on disk before its sparks (%s, %d fx)" % [seen, game.fx.size()])
+	game.tap(game.cook_pos(1))
+	check(game.sel == 1, "MO is picked")
+	game = await _quit_and_continue(game, false)
+	check(game.sel == 1, "a cook picked and not moved yet is kept too (Vig, build 184)")
+	game.tap(game.station_rect(Kitchen.PASS_IX).get_center())
+	check(game.k.crew[1].at == Kitchen.PASS_IX, "MO walks")
+	game = await _quit_and_continue(game, false)
+	check(game.sel == 1, "CONTINUE keeps MO picked (sel %d)" % game.sel)
+	for junk in [9, -1, "x", 0.5, null, []]:
+		var d: Dictionary = save.read()
+		d["sel"] = junk
+		save.write(d)
+		game = await _quit_and_continue(game, false)
+		check(game.sel == 0 and game.k.crew[1].at == Kitchen.PASS_IX, "a damaged pick falls back to the first cook: %s" % [junk])
+	game.queue_free()
+	await process_frame
+	save.clear()
+	save.path = "user://run.json"
+
+
+func _put_text(path: String, text: String) -> void:
+	var f := FileAccess.open(path, FileAccess.WRITE)
+	f.store_string(text)
+	f.close()
+
+
+func _quit_and_continue(game: Node, save_first := true) -> Node:
+	if save_first:
+		game.checkpoint()
+	game.queue_free()
+	await process_frame
+	var again: Node = load("res://scenes/game.tscn").instantiate()
+	root.add_child(again)
+	await process_frame
+	return again

@@ -1,6 +1,7 @@
 """Real exported-WebGL save/reload touch smoke, using visible canvas text and IndexedDB.
 
-Run against a local HTTP server serving the exported build; never seeds or modifies storage.
+Run against a local HTTP server serving the exported build. It never seeds storage, and only the last step changes
+any: it wipes localStorage to check that the file alone keeps a lost night lost.
 """
 import io
 import pathlib
@@ -17,8 +18,15 @@ URL, OUTPUT = sys.argv[1:3] if __name__ == "__main__" else ("", "/tmp/rush-brows
 shots = pathlib.Path(OUTPUT)
 shots.mkdir(parents=True, exist_ok=True)
 
-# Godot's Emscripten IDBFS stores the real save file in FILE_DATA. Read only.
+# Godot's Emscripten IDBFS stores the real save file in FILE_DATA, and the game keeps a second copy in
+# localStorage. Read only, newest one wins, same as save_game.gd.
 READ_SAVE = """async () => {
+  let kept = null;
+  try { kept = JSON.parse(localStorage.getItem('rush/run.json')); } catch (e) {}
+  const newest = file => {
+    const d = kept && (!file || (kept._n || 0) >= (file._n || 0)) ? kept : file;
+    return d && !d._cleared ? d : null;
+  };
   for (const db of await indexedDB.databases()) {
     const handle = await new Promise((ok, fail) => {
       const r = indexedDB.open(db.name); r.onsuccess = () => ok(r.result); r.onerror = fail;
@@ -33,12 +41,18 @@ READ_SAVE = """async () => {
       });
       for (const [key, value] of entries) {
         if (String(key).endsWith('/run.json') && value.contents)
-          return JSON.parse(new TextDecoder().decode(value.contents));
+          return newest(JSON.parse(new TextDecoder().decode(value.contents)));
       }
     } finally { handle.close(); }
   }
-  return null;
+  return newest(null);
 }"""
+
+
+# The file alone, so a file that stopped being written can't hide behind the browser's copy.
+READ_FILE = READ_SAVE.replace("kept = JSON.parse(localStorage.getItem('rush/run.json'));", '')
+RAW_FILE = READ_FILE.replace('!d._cleared', 'true')   # the "cleared" marker itself, too
+assert len({READ_SAVE, READ_FILE, RAW_FILE}) == 3
 
 
 def button_boxes(img):
@@ -106,10 +120,47 @@ def find(page, pattern, timeout=60, tap=False):
     raise AssertionError(f'Visible canvas text missing: {pattern}; last OCR: {found}')
 
 
-def save_matching(page, predicate):
-    until = time.monotonic() + 40
+# Where things sit on this 390x780 screen in service 1, and the still spots that show each one happened.
+FRY, UNDO, FIRE, END = (150, 402), (318, 48), (81, 716), (309, 716)
+FRY_SIGN, TICKET, CLOCK = (110, 346, 192, 370), (8, 168, 92, 184), (150, 22, 240, 48)
+
+
+def tap_seen(page, xy, spot, timeout=20):
+    """Tap, and come back the moment the screen shows it: no extra wait for the save to land."""
+    look = lambda: np.asarray(Image.open(io.BytesIO(page.screenshot())).convert('RGB').crop(spot), dtype=np.int16)
+    before = look()
+    assert np.abs(look() - before).mean() < 1, f'{spot} is moving on its own'
+    page.touchscreen.tap(*xy)
+    until = time.monotonic() + timeout
     while time.monotonic() < until:
-        saved = page.evaluate(READ_SAVE)
+        if np.abs(look() - before).mean() > 2.5:
+            return
+    page.screenshot(path=str(shots / 'failure.png'))
+    raise AssertionError(f'Tap at {xy} never showed in {spot}')
+
+
+def status_line(page):
+    """The strip above the buttons (StatusLine), read as text."""
+    img = Image.open(io.BytesIO(page.screenshot())).convert('L').crop((0, 660, 390, 690))
+    img = ImageOps.invert(ImageOps.autocontrast(img)).resize((1170, 90))
+    data = io.BytesIO()
+    img.save(data, format='PNG')
+    return subprocess.run(['tesseract', 'stdin', 'stdout', '--psm', '6'], input=data.getvalue(),
+                          stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=True).stdout.decode().upper()
+
+
+def cold_close(ctx, page):
+    """The tab closes with no warning to the game; a new one opens on the same storage."""
+    page.close(run_before_unload=False)
+    page = ctx.new_page()
+    page.goto(URL, wait_until='load')
+    return page
+
+
+def save_matching(page, predicate, timeout=40, read=READ_SAVE):
+    until = time.monotonic() + timeout
+    while time.monotonic() < until:
+        saved = page.evaluate(read)
         if saved and predicate(saved):
             return saved
         page.wait_for_timeout(1000)
@@ -126,6 +177,8 @@ if __name__ == "__main__":
                                            '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'])
         ctx = browser.new_context(viewport={'width': 390, 'height': 780}, has_touch=True,
                                   is_mobile=True, device_scale_factor=1)
+        complaints = []   # the browser's copy of user:// to disk must never fail (Vig, build 184)
+        ctx.on('console', lambda m: complaints.append(m.text) if 'IDB' in m.text else None)
         page = ctx.new_page()
         page.goto(URL, wait_until='load')
         find(page, r'^SKIP$', tap=True)
@@ -134,6 +187,7 @@ if __name__ == "__main__":
         find(page, r'^PAUSE$', tap=True)
         find(page, r'^RESUME$')
         old = save_matching(page, lambda s: s.get('kitchen', {}).get('turn', 0) > 0)
+        save_matching(page, lambda s: s['_n'] >= old['_n'] > 1, read=READ_FILE)   # replaced, not just first written
         shot(page, 'saved_active_turn')
         page.reload(wait_until='load')
         find(page, r'^CONTINUE.*MONDAY')
@@ -167,5 +221,72 @@ if __name__ == "__main__":
         save_matching(page, lambda s: s.get('_saved_at', 0) > fresh['_saved_at'] and
                              s.get('kitchen', {}).get('turn') == 0)
         shot(page, 'fresh_night_reloaded')
+        # Cold closes (Vig, builds 181-182): the tab goes the moment the screen shows the move, with no PAUSE and
+        # no wait for the save. The reopened game must hold exactly what the player saw.
+        find(page, r'^RESUME$', tap=True)
+        find(page, r'^END TURN')
+        for name, xy, spot, right in [
+            ('walk', FRY, FRY_SIGN, lambda s: s['kitchen']['crew'][0]['at'] == 1 and s['undo'] and not s['undo_used']),
+            ('undo', UNDO, FRY_SIGN, lambda s: s['kitchen']['crew'][0]['at'] == 0 and s['undo_used']),
+            ('fire', FIRE, TICKET, lambda s: s['kitchen']['pans'][0].get('dish') and s['kitchen']['crew'][0]['ap'] == 2),
+            ('end_turn', END, CLOCK, lambda s: s['kitchen']['turn'] == 1 and s['kitchen']['pans'][0].get('dish') and not s['undo_used']),
+        ]:
+            tap_seen(page, xy, spot)
+            page = cold_close(ctx, page)
+            kept = save_matching(page, lambda s: 'kitchen' in s, timeout=5)
+            assert right(kept), f'{name} was lost: {kept}'
+            find(page, r'^CONTINUE.*MONDAY')
+            save_matching(page, lambda s: s['_n'] >= kept['_n'], read=READ_FILE)   # the new page caught the file up
+            find(page, r'^CONTINUE.*MONDAY', tap=True)
+            find(page, r'^END TURN')
+            shot(page, f'cold_close_{name}')
+            print(f'COLD CLOSE {name.upper()} kept')
+        print('WEB COLD CLOSE PASS')
+        # Two tabs on the same night (Codex/Vig, build 183): the one left behind must not save over the newer one.
+        behind, page = page, ctx.new_page()
+        page.goto(URL, wait_until='load')
+        find(page, r'^CONTINUE.*MONDAY', tap=True)
+        find(page, r'^END TURN')
+        page.touchscreen.tap(*END)
+        newer = save_matching(page, lambda s: s.get('kitchen', {}).get('turn') == 2)
+        behind.bring_to_front()
+        behind.wait_for_timeout(1000)
+        if any(re.search(r'^RESUME$', text) for text, _ in lines(behind)):   # losing focus may have paused it
+            find(behind, r'^RESUME$', tap=True)
+        find(behind, r'^END TURN')
+        tap_seen(behind, END, CLOCK)
+        behind.wait_for_timeout(2000)
+        shot(behind, 'stale_tab')
+        said = status_line(behind)
+        assert 'ANOTHER TAB' in said, f'the stale tab never said why: {said!r}'
+        after = behind.evaluate(READ_SAVE)
+        assert (after['_n'], after['_by']) == (newer['_n'], newer['_by']), f'the stale tab saved over the newer one: {after}'
+        page.bring_to_front()
+        page.reload(wait_until='load')
+        find(page, r'^CONTINUE.*MONDAY', tap=True)
+        find(page, r'^END TURN')
+        kept = save_matching(page, lambda s: s['_n'] > newer['_n'])
+        assert kept['kitchen']['turn'] == 2, f'the newer night changed: {kept}'
+        print('WEB TWO TABS PASS')
+        # GAME OVER (Vig, build 186): the file must learn the night is gone too, with the page open and after a close.
+        behind.close()
+        for i in range(60):
+            page.touchscreen.tap(*END)
+            page.wait_for_timeout(600)
+            if i % 6 == 5 and any(re.search(r'^RETRY', text) for text, _ in lines(page)):
+                break
+        find(page, r'^RETRY')
+        shot(page, 'game_over')
+        save_matching(page, lambda s: s.get('_cleared'), read=RAW_FILE)
+        page = cold_close(ctx, page)
+        find(page, r'^NEW GAME$')
+        assert not any(re.search(r'^CONTINUE', text) for text, _ in lines(page)), 'a lost night came back'
+        page.evaluate("localStorage.removeItem('rush/run.json')")
+        page.reload(wait_until='load')
+        find(page, r'^NEW GAME$')
+        shot(page, 'lost_night_file_only')
+        assert not any(re.search(r'^CONTINUE', text) for text, _ in lines(page)), 'the file alone brought a lost night back'
+        print('WEB GAME OVER PASS')
         browser.close()
+        assert not complaints, f'saving to disk failed: {complaints}'
         print('WEB SAVE RELOAD CONTINUE DISCARD PASS')

@@ -10,6 +10,8 @@ extends Control
 ## GAME OVER -> try again / title, checkpoint autosave + CONTINUE, left-handed layout, low
 ## graphics, colorblind-safe colours with shape cues, subtitles for sound cues, vibration.
 
+signal saved   # a checkpoint was written (or tried): autoplay and tests listen
+
 const UI = preload("res://scripts/ui.gd")
 const SettingsSheet = preload("res://scripts/settings_sheet.gd")
 const BugReport = preload("res://scripts/bug_report.gd")
@@ -64,6 +66,7 @@ var cook_xp := {}            # productive work banked on completed services
 var cook_perks := {}         # cook name -> perk ids earned tonight (8.5 plan #4: level-ups, Duff's pick)
 var _undo := {}               # the state before the last move this turn (8.5 plan #4: one UNDO a turn)
 var _undo_used := false
+var _not_saved := ""         # why the last save failed ("" = it was kept)
 var undo_btn: Button
 var _lvl_box: VBoxContainer   # the LEVEL UP sheet while it's up
 var gone: Array = []         # cooks who walked out tonight: gone for the rest of the night (Duff's pick, Nov 26)
@@ -138,6 +141,10 @@ func _ready() -> void:
 			k = back
 			lives = lives_max - k.walked
 			score = _night_before + k.served
+			_restore_undo(d)
+			var picked: Variant = d.get("sel")   # the cook you had picked
+			if Kitchen.whole(picked) and picked >= 0 and picked < k.crew.size() and not k.crew[int(picked)].out:
+				sel = int(picked)
 	_build()
 	if levelup != "":   # quit on the grade sheet with a pick owed: it comes first, then the service
 		between = true
@@ -157,11 +164,56 @@ func state() -> Dictionary:
 		"mode": mode, "week": week_grades.duplicate(), "week_walks": week_walks.duplicate()}
 	if k != null and not between and not over and not k.done:
 		d["kitchen"] = k.to_dict()
+		d["undo"] = _undo.duplicate(true)   # this turn's UNDO rides along with it (Vig, build 179)
+		d["undo_used"] = _undo_used
+		d["sel"] = sel
 	return d
 
 
+## CONTINUE hands back this turn's UNDO, or remembers it was spent. Fails closed (Codex, #73): a damaged
+## move isn't offered, and a damaged "spent" counts as spent. A move from another turn is never offered.
+func _restore_undo(d: Dictionary) -> void:
+	var spent: Variant = d.get("undo_used")
+	_undo_used = not spent is bool or spent
+	if not _undo_used and _undo_ok(d.get("undo")):
+		_undo = d.undo
+
+
+func _undo_ok(u: Variant) -> bool:
+	if not u is Dictionary or not u.has_all(["k", "sel", "pick_tid", "pick_ix", "guide_pick_tid", "guide_pick_ix"]) or not Kitchen.saved_ok(u.k):
+		return false
+	var was := Kitchen.new()
+	if not was.from_dict(u.k) or was.service != k.service or was.turn != k.turn or was.done:
+		return false
+	if was.crew.map(func(c): return c.name) != k.crew.map(func(c): return c.name):
+		return false
+	if not Kitchen.whole(u.sel) or u.sel < 0 or u.sel >= was.crew.size():
+		return false
+	for pair in [["pick_tid", "pick_ix"], ["guide_pick_tid", "guide_pick_ix"]]:   # no pick, or a dish on a ticket that's up
+		var tid: Variant = u[pair[0]]
+		var ix: Variant = u[pair[1]]
+		if not Kitchen.whole(tid) or not Kitchen.whole(ix) or ix < -1:
+			return false
+		var t := was.ticket(int(tid)) if tid != 0 else {}
+		if (tid == 0 and ix != -1) or (tid != 0 and (t.is_empty() or ix >= t.items.size())):
+			return false
+	return true
+
+
 func checkpoint() -> void:
-	_save.write(state())
+	var why := "" if _save.write(state()) else ("CHANGED IN ANOTHER TAB" if _save.stale else "STORAGE FULL OR BLOCKED")
+	if why != _not_saved:   # it just broke, or just came good: say so
+		_not_saved = why
+		if why != "":
+			get_node("/root/Subs").cue("[Not saved — this night changed in another tab]" if _save.stale else "[Not saved — storage is full or blocked]")
+		_show_news()
+	saved.emit()
+
+
+## The status line: what just happened, and NOT SAVED for as long as saves are failing.
+func _show_news() -> void:
+	if note != null:
+		note.text = " | ".join((["NOT SAVED: " + _not_saved] if _not_saved != "" else []) + k.events)   # a bar between events: they ran together as one sentence
 
 
 func bug_state() -> String:
@@ -472,8 +524,7 @@ func _refresh_hud() -> void:
 	end_btn.modulate = Color(1.25, 1.15, 0.65) if next_tap == "END" else Color.WHITE
 	if undo_btn != null:   # only while there's a move to take back this turn
 		undo_btn.visible = not _undo.is_empty() and not _undo_used and not k.done and not between and not over
-	if note != null:
-		note.text = " | ".join(k.events)   # a bar between events: they ran together as one sentence
+	_show_news()
 
 
 # ---------------------------------------------------------------- PLAY
@@ -594,6 +645,7 @@ func act(dedicated_rush := false) -> void:
 	var before := _snap()
 	if k.act_here(sel, pick_tid, dedicated_rush, pick_ix):
 		_undo = before
+		checkpoint()   # kept before the first spark: nothing you see is ahead of the save (Vig, build 182)
 		_crew_action[sel] = [what, Time.get_ticks_msec() + 700]
 		var snd: String = {"FIRE": "fire", "RUSH": "rush", "PLATE": "plate", "RUN": "bell", "PREP": "click"}.get(what, "good")
 		get_node("/root/Audio").sfx(snd, 1.12 if what == "RUN" and k.served > served_before else randf_range(0.95, 1.05))
@@ -852,7 +904,7 @@ func end_turn() -> void:
 		for i in k.crew.size():
 			if not k.crew[i].out:
 				sel = i
-	_after_move()
+	_acted()
 
 
 var _night_before := 0       # tickets out in earlier services tonight
@@ -1003,9 +1055,7 @@ func victory() -> void:
 	var keep := MenuArt.primary(UI.button("KEEP COOKING\nENDLESS SERVICE %d" % level, func(): UI.close_sheet(box), 96))
 	keep.name = "KeepCooking"
 	box.add_child(keep)
-	var fresh := UI.button("NEW WEEK", func():
-		_save.clear()
-		get_node("/root/Loader").go("res://scenes/game.tscn"), 88)
+	var fresh := UI.button("NEW WEEK", new_week, 88)
 	fresh.name = "NewWeek"
 	box.add_child(fresh)
 	box.add_child(UI.button("TITLE", quit_to_title))
@@ -1503,7 +1553,7 @@ func bot_step() -> bool:
 			step += signi(goal - k.crew[c].at)
 		if k.move(c, step):
 			get_node("/root/Audio").sfx("click", 0.9)
-			_after_move()
+			_acted()
 			return true
 	end_turn()
 	return false
@@ -1514,6 +1564,14 @@ func bot_play_turn() -> void:
 	k.bot_turn()
 	score = _night_before + k.served
 	end_turn()
+
+
+## A cook moved, acted or took a move back, or the minute ended: save it now. The save used to wait for PAUSE
+## or leaving, so a browser tab closed cold lost the last walk or minute (Vig, build 181).
+func _acted() -> void:
+	if not between and not over:
+		checkpoint()
+	_after_move()
 
 
 func _after_move() -> void:
@@ -2313,7 +2371,7 @@ func _end_gesture(id: int, p: Vector2) -> void:
 			if k.move(c, i):
 				_sync_guide_actor(false)
 				_undo = before
-				_after_move()
+				_acted()
 				return
 		if _end_armed:   # a drag that moved nobody clears an armed END TURN confirm (Blitzo builds 150-151: only then,
 			_refresh_hud()   # and only the HUD: no save, no music, no guide step beyond what any refresh does)
@@ -2448,7 +2506,7 @@ func _select_cook(c: int) -> void:
 	sel = c
 	_sync_guide_actor(false)
 	get_node("/root/Audio").sfx("click")
-	_after_move()
+	_acted()   # CONTINUE keeps the cook you picked, before they've moved too (Vig, build 184)
 
 
 ## A tap at a point on the field (also used by the autoplay bot).
@@ -2491,7 +2549,7 @@ func tap(p: Vector2) -> void:
 	if _move_undoable(sel, i):
 		_sync_guide_actor(false)
 		get_node("/root/Audio").sfx("click")
-		_after_move()
+		_acted()
 	else:
 		_too_far(i)
 
@@ -2610,7 +2668,7 @@ func undo() -> void:
 	get_node("/root/Audio").sfx("click", 0.8)
 	get_node("/root/Subs").cue("[Undo click]")
 	UI.buzz(15)
-	_after_move()
+	_acted()
 
 
 ## A walk that can't happen says why, on the station and in the status line (it used to do nothing).
@@ -3277,7 +3335,7 @@ func quit_to_title() -> void:
 func game_over() -> void:
 	over = true
 	fx.clear() # No pending next-turn stress forecasts behind the loss sheet.
-	_save.clear()
+	var erased: bool = _save.clear()
 	_record_best(level - 1)
 	_house_reads("F", true)   # a lost night eases the next one a little
 	_after_move()   # the board behind the sheet shows the turn that lost it
@@ -3295,11 +3353,13 @@ func game_over() -> void:
 		sheet_box.add_child(week_strip(level))
 	var fresh := UI.label("RETRY keeps your upgrades and bank.\nNEW WEEK starts back on Monday, service 1.", 20, UI.DIM)
 	fresh.name = "Fresh"
+	if not erased:   # say so in the same two lines, so the sheet still fits
+		fresh.text = "A newer night was saved in ANOTHER TAB.\nTITLE takes you to it." if _save.stale else "This night was NOT ERASED:\nstorage is full or blocked."
 	sheet_box.add_child(fresh)
 	# 8.5 pass: a loss keeps a foothold. RETRY replays the service you lost with tonight's upgrades.
 	var retry := MenuArt.primary(UI.button(("RETRY %s" % day_name(level)) if in_week() else "RETRY SERVICE %d" % level, retry_service, 88))
 	retry.name = "Retry"
-	var again := UI.button("NEW WEEK", func(): get_node("/root/Loader").go("res://scenes/game.tscn"), 88)
+	var again := UI.button("NEW WEEK", new_week, 88)
 	again.name = "NewWeek"
 	var title := UI.button("TITLE", quit_to_title)
 	sheet_box.add_child(retry)
@@ -3310,11 +3370,21 @@ func game_over() -> void:
 		get_tree().create_timer(1.0).timeout.connect(func(): if is_instance_valid(b): b.disabled = false)
 
 
+## Where NEW WEEK and RETRY go: the game, once the erase or the save they need was kept. If not, another tab has a
+## newer night or the storage refused it (Codex, #73): the title offers what's there and lets the player choose.
+func next_scene(kept: bool) -> String:
+	return "res://scenes/game.tscn" if kept else "res://scenes/title.tscn"
+
+
+func new_week() -> void:
+	get_node("/root/Loader").go(next_scene(_save.clear()))
+
+
 ## Replay the service that was lost: same night, same bank and upgrades, fresh tickets.
 func retry_service() -> void:
-	_save.write({"level": level, "score": _night_before, "cash": cash, "chef_pressure": chef_pressure, "perks": perks.duplicate(),
+	var kept: bool = _save.write({"level": level, "score": _night_before, "cash": cash, "chef_pressure": chef_pressure, "perks": perks.duplicate(),
 		"cook_perks": cook_perks.duplicate(true), "cook_xp": cook_xp.duplicate(), "mode": mode, "week": week_grades.duplicate(), "week_walks": week_walks.duplicate()})   # earned perks stay; a pending pick was for the service you beat; a walked-out cook comes back
-	get_node("/root/Loader").go("res://scenes/game.tscn")
+	get_node("/root/Loader").go(next_scene(kept))
 
 
 func _notification(what: int) -> void:

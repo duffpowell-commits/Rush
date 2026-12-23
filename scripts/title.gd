@@ -12,6 +12,7 @@ const KEY_ART := "res://assets/art/title_key.jpg"
 
 var _ver_taps := 0
 var _discard_box: VBoxContainer
+var _not_discarded := ""   # why the last DISCARD didn't happen
 
 
 func _ready() -> void:
@@ -73,6 +74,15 @@ func _build() -> void:
 		col.add_child(won)
 	var save: Node = get_node("/root/Save")
 	if save.exists():
+		if _not_discarded != "":
+			var why := UI.label("NOT DISCARDED: " + _not_discarded, 20, Art.FLAME)
+			why.name = "NotDiscarded"
+			why.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			var strip := StyleBoxFlat.new()   # the painted papers behind it hid the words
+			strip.bg_color = Color(0, 0, 0, 0.8)
+			strip.set_content_margin_all(6)
+			why.add_theme_stylebox_override("normal", strip)
+			col.add_child(why)
 		var d: Dictionary = save.read()
 		if not d.is_empty():
 			var lv := int(d.get("level", 1))
@@ -134,7 +144,13 @@ func _play(resume: bool) -> void:
 func _discard_and_play() -> void:
 	if get_node("/root/Loader").busy():
 		return
-	get_node("/root/Save").clear()
+	var save: Node = get_node("/root/Save")
+	if not save.clear():   # still there: say why, and offer what's saved now (another tab's, if that's the reason)
+		_not_discarded = "CHANGED IN ANOTHER TAB" if save.stale else "STORAGE FULL OR BLOCKED"
+		UI.close_sheet(_discard_box)
+		get_node("/root/Subs").cue("[Not discarded — %s]" % _not_discarded.to_lower())
+		_build()
+		return
 	get_node("/root/Loader").go("res://scenes/game.tscn")
 
 

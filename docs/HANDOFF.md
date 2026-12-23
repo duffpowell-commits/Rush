@@ -34,6 +34,49 @@
 - Evidence: `tests/build145_polish.gd` (seen failing on main: 11 FAILs; passes at 360x640, 390x780, 960x540; in CI). [Renders](renders/build145-polish/).
 - Waiting on: Blitzo's exact-build review on the PR, then Duff. No merge or publish.
 
+# Dec 22 — Two old mistakes from Vig's play check of build 179 (draft, Claude)
+
+- Base: main `929dc9a`. Branch `duff/project-thread-es7oz8`. Duff OK'd both fixes; Codex reviews.
+- Intro card 1 said "Friday. 7 PM."; a new night starts the week on Monday, so it says Monday. `test_intro_day_is_the_first_day`
+  ties the card to `game.gd` `DAYS[0]`.
+- UNDO was lost after quit + CONTINUE: the save now carries this turn's `undo` and `undo_used` beside `kitchen`, and
+  `_restore_undo` gives it back only for the same service and turn. A spent UNDO stays spent. `Save.VERSION`
+  is 11: an older save migrates to an empty, unspent undo. `test_undo_survives_continue`; autoplay UNDO RESUME PASS.
+- Codex's review of `f73d137`: it fails closed now. `Kitchen.saved_ok` checks the whole saved kitchen before `from_dict` reads it,
+  `_undo_ok` checks the picked cook, ticket and dish, and a damaged "spent" counts as spent
+  (`test_undo_fails_closed_on_a_damaged_save`, `test_saved_ok_accepts_every_real_service`, `test_v11_undo_migration`).
+- Codex + Vig on `2570b20`: a browser tab closed with no PAUSE lost the last walk or minute, because only PAUSE and leaving saved.
+  `_acted()` now saves after every walk, action, UNDO and END TURN (`test_every_move_is_saved_at_once`; a real cold tab close in
+  `tools/web_save_check.py`, `WEB COLD CLOSE PASS`). `_after_move()` stays a redraw only. `saved_ok` also knows the menu: dishes, item
+  states, prep stations, perks and twists.
+- Vig on `2475465`: FIRE still went back a move in a real browser, and an instant UNDO or END TURN could too. A browser writes user://
+  late and in the background, so on web the save also goes to localStorage (`rush/run.json`), which keeps it on the spot. Saves are
+  numbered (`_n`), the newest wins, and a cleared night leaves a marker so a late file can't bring it back (`save_game.gd`).
+  `act()` saves before its sparks. A failed write keeps the last good save and shows NOT SAVED on the status line. CONTINUE keeps the
+  picked cook (`sel`). The browser test closes the tab the moment the screen shows the walk, UNDO, FIRE and END TURN.
+- Vig on `1a3d373` (play check passed; source held on three points in `save_game.gd`): (1) `clear()` says whether it worked. If the
+  browser refuses the "cleared" marker it drops the save and tries again, then keeps the marker in the file. (2) Two tabs: every save
+  carries `_by` (which page wrote it). A tab that finds another tab's newer save or erase is `stale`: it writes and clears nothing,
+  shows NOT SAVED: CHANGED IN ANOTHER TAB, and NEW WEEK / RETRY go to the title. CONTINUE makes a tab current. (3) `_check` tests the
+  run and the kitchen of every record before it can win; the newest whole one does. A record hurt only in its kitchen is the last
+  resort: week, bank and upgrades kept, the service starts fresh. Every v1-v10 save still loads (`test_old_saves_are_not_called_damaged`).
+  Browser: `WEB TWO TABS PASS`. A tab whose browser blocks localStorage can't see other tabs (known gap).
+- Codex on `3b9fce4`: (1) `clear()` leaves the last good file alone until the erase is kept somewhere. If nothing takes it, the night is
+  still whole on every page, GAME OVER and the title say so, and NEW WEEK / RETRY go to the title. (2) `_is_stale` compares only which
+  save the browser holds, never the count, because refused saves move a tab's own count on. A file remembers the browser save it
+  follows (`_over`), so another tab's later save beats it on reload too. Two saves at the same instant are still not atomic.
+- Vig's play check of `3b9fce4` (passed, two follow-ups): GAME OVER logged "Failed to save IDB file system: undefined". `clear()` deleted
+  the file while Godot's background copy to disk was between listing it and reading it, which fails that whole copy. In a browser the
+  marker now replaces the file and nothing is deleted. Picking a cook saves too, so CONTINUE keeps the pick before they move.
+- Codex on `fca2d9a` (play check passed): a new file now takes the old one's place in one step (it was deleted first), and `clear()`
+  takes the browser's save out only after the file holds the marker. If neither takes it, nothing is touched
+  (`test_a_failed_replace_keeps_the_old_file`, `test_a_refused_clear_never_drops_the_only_copy`).
+- Vig on `095caae` (source and play passed): after a tab closed on the spot, the disk's file stayed a save behind the browser's copy,
+  so a wiped localStorage could have brought a lost night back. `settle()` now catches the file up as each page opens. The browser
+  test plays to GAME OVER, wipes localStorage and checks there's no CONTINUE (`WEB GAME OVER PASS`).
+- Not a bug (Vig asked): the Monday after a loss can bring a ticket fewer. `_house_reads` eases the house a point after a lost night.
+- Waiting on: Codex review and a play check. No merge or publish without Duff.
+
 # Dec 1 — Combined candidate `preview/build135-combined` (draft)
 
 - = PR #59 (`fd5c3d4`, week + stars) merged with PR #60 (`dd16a53`, per-dish prep, cake skips, on PR #58's FORCE TWIST pin). Conflicts were the ticket line (campaign's larger words + pairing's ingredient line), test tails, CI steps and these logs; all kept from both sides.
