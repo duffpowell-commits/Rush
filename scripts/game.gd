@@ -138,6 +138,7 @@ func _ready() -> void:
 			k = back
 			lives = lives_max - k.walked
 			score = _night_before + k.served
+			_restore_undo(d)
 	_build()
 	if levelup != "":   # quit on the grade sheet with a pick owed: it comes first, then the service
 		between = true
@@ -157,7 +158,21 @@ func state() -> Dictionary:
 		"mode": mode, "week": week_grades.duplicate(), "week_walks": week_walks.duplicate()}
 	if k != null and not between and not over and not k.done:
 		d["kitchen"] = k.to_dict()
+		d["undo"] = _undo.duplicate(true)   # this turn's UNDO rides along with it (Vig, build 179)
+		d["undo_used"] = _undo_used
 	return d
+
+
+## CONTINUE hands back this turn's UNDO, or remembers it was spent. Saves from before these keys (or
+## with junk in them) just have nothing to take back; a move from another turn is never offered.
+func _restore_undo(d: Dictionary) -> void:
+	_undo_used = d.get("undo_used") is bool and d.undo_used
+	var last: Variant = d.get("undo")
+	if _undo_used or not last is Dictionary or not last.get("k") is Dictionary or not last.has_all(["sel", "pick_tid", "pick_ix"]):
+		return
+	var was := Kitchen.new()
+	if was.from_dict(last.k) and was.service == k.service and was.turn == k.turn:
+		_undo = last
 
 
 func checkpoint() -> void:

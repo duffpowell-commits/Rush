@@ -499,6 +499,20 @@ func _run() -> void:
 	for i in 3:
 		game.bot_play_turn()
 		await _frames(1)
+	# One walk this turn, not taken back yet: CONTINUE must still offer its UNDO (Vig, build 179).
+	var un_c := -1
+	var un_to := -1
+	for c in game.k.crew.size():
+		for i in [game.k.crew[c].at + 1, game.k.crew[c].at - 1]:
+			if un_c < 0 and not game.k.crew[c].out and i >= 0 and i <= Kitchen.PASS_IX and game.k.is_open(i) and game._can_walk(c, i):
+				un_c = c
+				un_to = i
+	var un_from: int = game.k.crew[un_c].at if un_c >= 0 else -1
+	var un_ap: int = game.k.crew[un_c].ap if un_c >= 0 else -1
+	if un_c >= 0:
+		game.sel = un_c
+		game.tap(game.station_rect(un_to).get_center())
+		await _frames(2)
 	var mid_turn: int = game.k.turn
 	var mid_walked: int = game.k.walked
 	var mid_tickets: int = game.k.tickets.size()
@@ -544,6 +558,11 @@ func _run() -> void:
 		"RESUME PASS (service %d picked up at %s, %d walked)" % [game.level, game.k.clock(), game.k.walked])
 	await _frames(10)
 	_shot("game_lefthanded")
+	var un_kept: bool = un_c >= 0 and game.k.crew[un_c].at == un_to and game.undo_btn.visible
+	await _click("UNDO")
+	await _frames(2)
+	_check(un_kept and game.k.crew[un_c].at == un_from and game.k.crew[un_c].ap == un_ap and not game.undo_btn.visible,
+		"UNDO RESUME PASS (UNDO is back after quit and CONTINUE, and takes the walk back)")
 
 	# Android back = pause, back again = resume.
 	get_tree().root.propagate_notification(NOTIFICATION_WM_GO_BACK_REQUEST)

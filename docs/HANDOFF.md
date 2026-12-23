@@ -34,6 +34,16 @@
 - Evidence: `tests/build145_polish.gd` (seen failing on main: 11 FAILs; passes at 360x640, 390x780, 960x540; in CI). [Renders](renders/build145-polish/).
 - Waiting on: Blitzo's exact-build review on the PR, then Duff. No merge or publish.
 
+# Dec 22 — Two old mistakes from Vig's play check of build 179 (draft, Claude)
+
+- Base: main `929dc9a`. Branch `duff/project-thread-es7oz8`. Duff OK'd both fixes; Codex reviews.
+- Intro card 1 said "Friday. 7 PM."; a new night starts the week on Monday, so it says Monday. `test_intro_day_is_the_first_day`
+  ties the card to `game.gd` `DAYS[0]`.
+- UNDO was lost after quit + CONTINUE: the save now carries this turn's `undo` and `undo_used` beside `kitchen`, and
+  `_restore_undo` gives it back only for the same service and turn. A spent UNDO stays spent. Both keys are optional, so
+  `Save.VERSION` stays 10: an older save has nothing to take back. `test_undo_survives_continue`; autoplay UNDO RESUME PASS.
+- Waiting on: Codex review and a play check. No merge or publish without Duff.
+
 # Dec 1 — Combined candidate `preview/build135-combined` (draft)
 
 - = PR #59 (`fd5c3d4`, week + stars) merged with PR #60 (`dd16a53`, per-dish prep, cake skips, on PR #58's FORCE TWIST pin). Conflicts were the ticket line (campaign's larger words + pairing's ingredient line), test tails, CI steps and these logs; all kept from both sides.

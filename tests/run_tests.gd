@@ -1820,3 +1820,80 @@ func test_lib_props_placed() -> void:
 	check(total > 0 and total <= int(budget.tris_play_total), "shelf %d tris within budget %d" % [total, int(budget.tris_play_total)])
 	scene.queue_free()
 	await process_frame
+
+
+## Vig, build 179: the opening card said Friday, but a new night starts the week on Monday.
+func test_intro_day_is_the_first_day() -> void:
+	var intro = load("res://scripts/intro.gd")
+	var first_day: String = load("res://scripts/game.gd").DAYS[0]
+	check(String(intro.CARDS[0]).to_upper().begins_with(first_day + "."), "the intro opens on %s ('%s')" % [first_day, String(intro.CARDS[0]).get_slice("\n", 0)])
+	for c in intro.CARDS:
+		for day in load("res://scripts/game.gd").DAYS:
+			check(day == first_day or not String(c).to_upper().contains(day), "no intro card names %s" % day)
+
+
+## Vig, build 179: quit and CONTINUE lost the turn's UNDO. The real screen, saved and loaded again.
+func test_undo_survives_continue() -> void:
+	var save: Node = root.get_node("Save")
+	save.path = "user://test_undo.json"
+	save.clear()
+	var game = load("res://scenes/game.tscn").instantiate()
+	root.add_child(game)
+	await process_frame
+	game.sel = 0
+	var at: int = game.k.crew[0].at
+	var ap: int = game.k.crew[0].ap
+	game.tap(game.station_rect(at + 1).get_center())
+	check(game.k.crew[0].at == at + 1 and game.undo_btn.visible, "a walk can be taken back before quitting")
+	game = await _quit_and_continue(game)
+	check(game.k.crew[0].at == at + 1 and game.k.crew[0].ap < ap, "CONTINUE keeps the walk")
+	check(game.undo_btn.visible, "UNDO is still there after CONTINUE")
+	game.undo()
+	check(game.k.crew[0].at == at and game.k.crew[0].ap == ap, "and it takes the walk back (at %d, %d moves)" % [game.k.crew[0].at, game.k.crew[0].ap])
+	# Once a turn stays once a turn: quitting doesn't hand out a second one.
+	game = await _quit_and_continue(game)
+	game.sel = 0
+	game.tap(game.station_rect(at + 1).get_center())
+	check(game.k.crew[0].at == at + 1 and not game.undo_btn.visible, "a used UNDO stays used after CONTINUE")
+	# END TURN is final, before and after a reload; the new turn gets its own UNDO.
+	game.end_turn()
+	game = await _quit_and_continue(game)
+	check(not game.undo_btn.visible, "nothing to take back at the start of a turn")
+	game.sel = 0
+	var here: int = game.k.crew[0].at
+	game.tap(game.station_rect(here - 1).get_center())
+	check(game.k.crew[0].at == here - 1 and game.undo_btn.visible, "the next turn's UNDO works")
+	# Saves without the new keys, or with junk in them, load with no UNDO and lose nothing else.
+	for junk in [null, {}, "x", {"k": {}}, {"k": 3}]:
+		game.checkpoint()
+		var d: Dictionary = save.read()
+		d.erase("undo")
+		if junk != null:
+			d["undo"] = junk
+		save.write(d)
+		game = await _quit_and_continue(game, false)
+		check(game.k.crew[0].at == here - 1 and not game.undo_btn.visible, "a save with undo=%s still loads" % [junk])
+	# A move from another turn is never offered.
+	var old: Dictionary = game._snap()
+	game.end_turn()
+	game.checkpoint()
+	var stale: Dictionary = save.read()
+	stale["undo"] = old
+	save.write(stale)
+	game = await _quit_and_continue(game, false)
+	check(not game.undo_btn.visible, "last turn's move can't be taken back")
+	game.queue_free()
+	await process_frame
+	save.clear()
+	save.path = "user://run.json"
+
+
+func _quit_and_continue(game: Node, save_first := true) -> Node:
+	if save_first:
+		game.checkpoint()
+	game.queue_free()
+	await process_frame
+	var again: Node = load("res://scenes/game.tscn").instantiate()
+	root.add_child(again)
+	await process_frame
+	return again
