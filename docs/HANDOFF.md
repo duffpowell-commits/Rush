@@ -61,6 +61,10 @@
   run and the kitchen of every record before it can win; the newest whole one does. A record hurt only in its kitchen is the last
   resort: week, bank and upgrades kept, the service starts fresh. Every v1-v10 save still loads (`test_old_saves_are_not_called_damaged`).
   Browser: `WEB TWO TABS PASS`. A tab whose browser blocks localStorage can't see other tabs (known gap).
+- Codex on `3b9fce4`: (1) `clear()` leaves the last good file alone until the erase is kept somewhere. If nothing takes it, the night is
+  still whole on every page, GAME OVER and the title say so, and NEW WEEK / RETRY go to the title. (2) `_is_stale` compares only which
+  save the browser holds, never the count, because refused saves move a tab's own count on. A file remembers the browser save it
+  follows (`_over`), so another tab's later save beats it on reload too. Two saves at the same instant are still not atomic.
 - Not a bug (Vig asked): the Monday after a loss can bring a ticket fewer. `_house_reads` eases the house a point after a lost night.
 - Waiting on: Codex review and a play check. No merge or publish without Duff.
 

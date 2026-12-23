@@ -1055,9 +1055,7 @@ func victory() -> void:
 	var keep := MenuArt.primary(UI.button("KEEP COOKING\nENDLESS SERVICE %d" % level, func(): UI.close_sheet(box), 96))
 	keep.name = "KeepCooking"
 	box.add_child(keep)
-	var fresh := UI.button("NEW WEEK", func():
-		_save.clear()
-		get_node("/root/Loader").go(next_scene()), 88)
+	var fresh := UI.button("NEW WEEK", new_week, 88)
 	fresh.name = "NewWeek"
 	box.add_child(fresh)
 	box.add_child(UI.button("TITLE", quit_to_title))
@@ -3337,7 +3335,7 @@ func quit_to_title() -> void:
 func game_over() -> void:
 	over = true
 	fx.clear() # No pending next-turn stress forecasts behind the loss sheet.
-	_save.clear()
+	var erased: bool = _save.clear()
 	_record_best(level - 1)
 	_house_reads("F", true)   # a lost night eases the next one a little
 	_after_move()   # the board behind the sheet shows the turn that lost it
@@ -3355,11 +3353,13 @@ func game_over() -> void:
 		sheet_box.add_child(week_strip(level))
 	var fresh := UI.label("RETRY keeps your upgrades and bank.\nNEW WEEK starts back on Monday, service 1.", 20, UI.DIM)
 	fresh.name = "Fresh"
+	if not erased:   # say so in the same two lines, so the sheet still fits
+		fresh.text = "A newer night was saved in ANOTHER TAB.\nTITLE takes you to it." if _save.stale else "This night was NOT ERASED:\nstorage is full or blocked."
 	sheet_box.add_child(fresh)
 	# 8.5 pass: a loss keeps a foothold. RETRY replays the service you lost with tonight's upgrades.
 	var retry := MenuArt.primary(UI.button(("RETRY %s" % day_name(level)) if in_week() else "RETRY SERVICE %d" % level, retry_service, 88))
 	retry.name = "Retry"
-	var again := UI.button("NEW WEEK", func(): get_node("/root/Loader").go(next_scene()), 88)
+	var again := UI.button("NEW WEEK", new_week, 88)
 	again.name = "NewWeek"
 	var title := UI.button("TITLE", quit_to_title)
 	sheet_box.add_child(retry)
@@ -3370,17 +3370,21 @@ func game_over() -> void:
 		get_tree().create_timer(1.0).timeout.connect(func(): if is_instance_valid(b): b.disabled = false)
 
 
-## Where NEW WEEK and RETRY go. Another tab has a newer night (Codex, #73): the title offers it, rather than this
-## screen dropping the player into the middle of it.
-func next_scene() -> String:
-	return "res://scenes/title.tscn" if _save.stale else "res://scenes/game.tscn"
+## Where NEW WEEK and RETRY go: the game, once the erase or the save they need was kept. If not, another tab has a
+## newer night or the storage refused it (Codex, #73): the title offers what's there and lets the player choose.
+func next_scene(kept: bool) -> String:
+	return "res://scenes/game.tscn" if kept else "res://scenes/title.tscn"
+
+
+func new_week() -> void:
+	get_node("/root/Loader").go(next_scene(_save.clear()))
 
 
 ## Replay the service that was lost: same night, same bank and upgrades, fresh tickets.
 func retry_service() -> void:
-	_save.write({"level": level, "score": _night_before, "cash": cash, "chef_pressure": chef_pressure, "perks": perks.duplicate(),
+	var kept: bool = _save.write({"level": level, "score": _night_before, "cash": cash, "chef_pressure": chef_pressure, "perks": perks.duplicate(),
 		"cook_perks": cook_perks.duplicate(true), "cook_xp": cook_xp.duplicate(), "mode": mode, "week": week_grades.duplicate(), "week_walks": week_walks.duplicate()})   # earned perks stay; a pending pick was for the service you beat; a walked-out cook comes back
-	get_node("/root/Loader").go(next_scene())
+	get_node("/root/Loader").go(next_scene(kept))
 
 
 func _notification(what: int) -> void:

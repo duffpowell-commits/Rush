@@ -31,7 +31,7 @@ var _me := "%d-%d" % [Time.get_ticks_usec(), randi()]   # tells this page's save
 var _n := -1                    # number of the last save; -1 = not looked up yet
 var _n_path := ""
 var _seen := ""                 # the browser's save this page last read or wrote
-var _dead := -1                 # saves up to this number were cleared, but the device wouldn't let go of them
+var _seen_n := -1               # and its number
 
 
 func _init() -> void:
@@ -58,6 +58,7 @@ func write(state: Dictionary) -> bool:
 	data["_saved_at"] = Time.get_unix_time_from_system()
 	data["_n"] = _n
 	data["_by"] = _me
+	data["_over"] = _seen_n   # the browser's save this one follows, should the browser refuse it
 	var text := JSON.stringify(data)
 	var in_browser := _put(text, data)
 	return _write_file(text) or in_browser
@@ -67,6 +68,7 @@ func _put(text: String, data: Dictionary) -> bool:
 	if not browser_put.is_valid() or not browser_put.call(_key(), text):
 		return false
 	_seen = _id(data)
+	_seen_n = int(data._n)
 	return true
 
 
@@ -99,44 +101,55 @@ func read() -> Dictionary:
 	return got.d if got.kind == "save" else {}
 
 
-## True once CONTINUE can't bring the night back. False: another tab's newer night was left alone (stale), or
-## the device wouldn't erase it.
+## True once CONTINUE can't bring the night back, on this page or a new one. False: another tab's newer night was
+## left alone (stale), or nothing would take the erase, and then the night is still whole (Codex, #73).
 func clear() -> bool:
 	_count()
 	stale = _is_stale()
 	if stale:
 		return false
 	_n += 1
-	var mark := {"_n": _n, "_by": _me, "_cleared": true}   # a newer "nothing here", so a late file can't bring a lost night back
+	# A newer "nothing here", so a late file or a refused browser can't bring a lost night back.
+	var mark := {"_n": _n, "_by": _me, "_over": _seen_n, "_cleared": true}
 	var text := JSON.stringify(mark)
-	var marked := _put(text, mark)
-	if not marked and browser_drop.is_valid():   # no room for the marker: drop the save, which makes room
-		browser_drop.call(_key())
-		marked = _put(text, mark)
-	for p in [path, path + ".tmp"]:
-		if FileAccess.file_exists(p):
-			DirAccess.remove_absolute(ProjectSettings.globalize_path(p))
-	if browser_put.is_valid() and not marked:
-		_write_file(text)   # the browser may still hold the night: the marker goes in the file, where it's the newest
-	if not exists():
+	if browser_put.is_valid() and not _put(text, mark) and not _swap_for(text, mark) and not _write_file(text):
+		return false   # the last good file is untouched
+	if not browser_put.is_valid() or _seen == _id(mark):   # the browser holds the marker (or there's no browser): the files can go
+		for p in [path, path + ".tmp"]:
+			if FileAccess.file_exists(p):
+				DirAccess.remove_absolute(ProjectSettings.globalize_path(p))
+	return not exists()
+
+
+## The browser has no room even for the marker: taking its save out makes some. If that isn't enough, the save goes back.
+func _swap_for(text: String, mark: Dictionary) -> bool:
+	if not browser_drop.is_valid():
+		return false
+	var was: String = browser_get.call(_key())
+	browser_drop.call(_key())
+	if _put(text, mark):
 		return true
-	_dead = _n   # at least this page won't bring it back
+	browser_put.call(_key(), was)
 	return false
 
 
 ## What's saved: {"kind": "save", "d"} (migrated), or "cleared", "unreadable" or "none". There can be a file, a file
-## that was being replaced (.tmp) and the browser's copy. The newest whole one wins; the browser's wins a tie.
+## that was being replaced (.tmp) and the browser's copy. The newest whole one wins; the browser's wins a tie, and it
+## wins over a file whose own count ran on without it, once another tab has saved there since (Codex, #73).
 func _pick() -> Dictionary:
 	var best := {"kind": "none", "n": -1}
 	var week := {"kind": "none", "n": -1}   # whole but for the kitchen: the last resort, and the service starts fresh
 	var hurt := false
+	var shared := _shared()
 	for r in _records():
+		if r.get("over", -1) >= 0 and shared.kind in ["save", "cleared"] and shared.by != r.by and shared.n > r.over:
+			continue
 		match r.kind:
 			"save", "cleared":
-				if r.n > _dead and r.n >= best.n:
+				if r.n >= best.n:
 					best = r
 			"week":
-				if r.n > _dead and r.n >= week.n:
+				if r.n >= week.n:
 					week = r
 			"unreadable":
 				hurt = true
@@ -150,9 +163,13 @@ func _records() -> Array:
 	for p in [path + ".tmp", path]:
 		if FileAccess.file_exists(p):
 			out.append(_check(FileAccess.get_file_as_string(p)))
-	if browser_get.is_valid():
-		out.append(_check(browser_get.call(_key())))
+	out.append(_shared())
 	return out
+
+
+## The browser's copy, the one every tab sees.
+func _shared() -> Dictionary:
+	return _check(browser_get.call(_key()) if browser_get.is_valid() else "")
 
 
 ## One record. Text that parses isn't always a save: this checks the run around the kitchen, then the kitchen, as
@@ -168,7 +185,8 @@ func _check(text: String) -> Dictionary:
 	var num: Variant = d.get("_n", 0)   # 0: from before saves were numbered
 	if not Kitchen.whole(num) or num < 0 or num > 1e15:
 		return bad
-	var r := {"n": int(num), "id": _id(d)}
+	var over: Variant = d.get("_over", -1)
+	var r := {"n": int(num), "id": _id(d), "by": str(d.get("_by", "")), "over": int(over) if Kitchen.whole(over) else -1}
 	if d.has("_cleared"):
 		return bad if not d._cleared is bool or not d._cleared else r.merged({"kind": "cleared"})
 	if not _run_ok(d):
@@ -219,12 +237,10 @@ static func _id(d: Dictionary) -> String:
 
 
 ## Has another tab saved or erased since this one last read or wrote? Only the browser's copy can say: each tab has
-## its own view of the file.
+## its own view of the file. The numbers don't matter: saves the browser refused move this tab's count on (Codex, #73).
 func _is_stale() -> bool:
-	if not browser_get.is_valid():
-		return false
-	var now := _check(browser_get.call(_key()))
-	return now.n >= _n and now.id != _seen if now.has("id") else false
+	var now := _shared()
+	return now.has("id") and now.id != _seen
 
 
 ## Carry on from the highest number kept. A new page knows none, so it looks; read() looks again.
@@ -232,14 +248,14 @@ func _count(again := false) -> void:
 	if _n_path != path:
 		_n_path = path
 		_n = -1
-		_dead = -1
 	if _n >= 0 and not again:
 		return
 	_n = maxi(_n, 0)
 	for r in _records():
 		_n = maxi(_n, r.n)
-	if browser_get.is_valid():
-		_seen = _check(browser_get.call(_key())).get("id", "")
+	var now := _shared()
+	_seen = now.get("id", "")
+	_seen_n = now.n
 
 
 func _key() -> String:   # every game on the studio's page shares one storage, so the key names this one

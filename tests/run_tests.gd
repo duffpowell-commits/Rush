@@ -2142,16 +2142,67 @@ func test_clear_sticks_when_the_browser_refuses() -> void:
 		var again := _tab(store, "tab_a")   # a new page on the same storage
 		check(not again.exists() and again.read().is_empty(), "and none after a reload (stuck %s)" % stuck)
 		again.free()
-		if stuck:   # nothing at all can be written: say so, and don't bring the night back on this page
-			store.full = false
-			check(sv.write({"level": 1, "score": 8}), "the next night is saved")
-			store.full = true
-			var tmp := ProjectSettings.globalize_path(sv.path + ".tmp")
-			DirAccess.make_dir_absolute(tmp)
-			check(not sv.clear(), "nothing could be erased: clear() says so")
-			check(not sv.exists() and sv.read().is_empty(), "but this page doesn't bring the lost night back")
-			DirAccess.remove_absolute(tmp)
 		_drop_tab(sv)
+
+
+## Codex, build 184: an erase that nothing would take had already thrown the file away, and only this page knew.
+## Now the night stays whole until something durable says it's gone, and a refusal is a refusal on every page.
+func test_a_refused_clear_keeps_the_night() -> void:
+	for stuck in [false, true]:
+		var store := FakeStorage.new()
+		var sv := _tab(store, "tab_a")
+		check(sv.write({"level": 1, "score": 8}), "a night is saved")
+		var file := FileAccess.get_file_as_string(sv.path)
+		store.full = true
+		store.stuck = stuck
+		var tmp := ProjectSettings.globalize_path(sv.path + ".tmp")
+		DirAccess.make_dir_absolute(tmp)   # and the file can't be replaced either
+		check(not sv.clear() and not sv.stale, "nothing would take the erase: clear() says so (stuck %s)" % stuck)
+		check(FileAccess.get_file_as_string(sv.path) == file, "the last good file is untouched (stuck %s)" % stuck)
+		check(sv.exists() and int(sv.read().get("score", -1)) == 8, "the night is still there on this page (stuck %s)" % stuck)
+		var fresh := _tab(store, "tab_a")
+		check(fresh.exists() and int(fresh.read().get("score", -1)) == 8, "and on a new one (stuck %s)" % stuck)
+		fresh.free()
+		DirAccess.remove_absolute(tmp)
+		check(sv.clear(), "once there's room it goes (stuck %s)" % stuck)
+		fresh = _tab(store, "tab_a")
+		check(not sv.exists() and not fresh.exists() and fresh.read().is_empty(), "everywhere (stuck %s)" % stuck)
+		fresh.free()
+		_drop_tab(sv)
+
+
+## Codex, build 184: saves the browser refused still moved this tab's count on, past the other tab's newer save.
+func test_refused_saves_dont_hide_another_tab() -> void:
+	var store := FakeStorage.new()
+	var a := _tab(store, "tab_a")
+	var b := _tab(store, "tab_b")
+	a.write({"level": 1, "score": 1})
+	b.read()
+	store.full = true
+	for i in 6:
+		check(a.write({"level": 1, "score": 2 + i}) and not a.stale, "the browser is full for a while: A saves to its file")
+	var again := _tab(store, "tab_a")
+	check(int(again.read().score) == 7, "a reload finds A's file, newer than the browser's copy")
+	again.free()
+	store.full = false
+	check(b.write({"level": 1, "score": 30}), "B gets the next save in")
+	check(not a.write({"level": 1, "score": 9}) and a.stale, "A sees B's save, however many of its own were refused")
+	check(not a.clear() and a.stale and int(b.read().score) == 30, "and can't erase it")
+	again = _tab(store, "tab_a")
+	check(int(again.read().score) == 30, "a reload of A picks B's night, not its own higher count")
+	again.free()
+	check(int(a.read().score) == 30 and a.write({"level": 1, "score": 31}) and not a.stale, "CONTINUE in A recovers: it takes up B's night and saves")
+	check(not b.write({"level": 1, "score": 32}) and b.stale and int(b.read().score) == 31, "and B is the one behind")
+	# The same for an erase that only the file took.
+	store.full = true
+	store.stuck = true
+	b.read()
+	check(b.clear() and not b.exists(), "B's erase goes in its file")
+	store.full = false
+	check(int(a.read().score) == 31 and a.write({"level": 1, "score": 40}), "A plays on")
+	check(b.exists() and int(b.read().score) == 40, "and B's old marker doesn't hide A's newer night")
+	_drop_tab(a)
+	_drop_tab(b)
 
 
 ## Two tabs share the browser's storage. The one left behind must not save over the other's newer night, or over
@@ -2295,6 +2346,7 @@ func test_old_saves_are_not_called_damaged() -> void:
 ## there goes to the title instead of dropping them into the other tab's night.
 func test_stale_tab_says_so_in_the_game() -> void:
 	var save: Node = root.get_node("Save")
+	var kept_settings := _loss_settings()   # a lost night eases the house and counts a best night
 	var store := FakeStorage.new()
 	save.path = "user://test_stale_game.json"
 	save.browser_put = store.put
@@ -2313,7 +2365,8 @@ func test_stale_tab_says_so_in_the_game() -> void:
 	check(int(b.read().score) == 30, "the newer night is untouched")
 	game.game_over()
 	check(b.exists() and int(b.read().get("score", 0)) == 30, "GAME OVER here doesn't erase it")
-	check(game.next_scene() == "res://scenes/title.tscn", "NEW WEEK and RETRY go to the title")
+	check(_says(game, "ANOTHER TAB"), "and says so on the sheet")
+	check(game.next_scene(save.clear()) == "res://scenes/title.tscn" and game.next_scene(true) == "res://scenes/game.tscn", "NEW WEEK and RETRY go to the title")
 	game.queue_free()
 	await process_frame
 	b.clear()
@@ -2322,7 +2375,67 @@ func test_stale_tab_says_so_in_the_game() -> void:
 	save.browser_get = Callable()
 	save.browser_drop = Callable()
 	save.clear()
+	_restore_settings(kept_settings)
 	save.path = "user://run.json"
+
+
+## An erase the storage refuses is said out loud, at GAME OVER and on the title, and the night is still offered.
+func test_a_refused_erase_is_shown() -> void:
+	var save: Node = root.get_node("Save")
+	var kept_settings := _loss_settings()   # a lost night eases the house and counts a best night
+	var store := FakeStorage.new()
+	save.path = "user://test_refused_erase.json"
+	save.browser_put = store.put
+	save.browser_get = store.fetch
+	save.browser_drop = store.drop
+	save.clear()
+	var game = load("res://scenes/game.tscn").instantiate()
+	root.add_child(game)
+	await process_frame
+	store.full = true
+	store.stuck = true
+	var tmp := ProjectSettings.globalize_path(save.path + ".tmp")
+	DirAccess.make_dir_absolute(tmp)
+	game.game_over()
+	check(_says(game, "NOT ERASED"), "GAME OVER says the night wasn't erased")
+	check(game.next_scene(save.clear()) == "res://scenes/title.tscn", "NEW WEEK goes to the title, not back into the lost night")
+	game.queue_free()
+	await process_frame
+	var title = load("res://scenes/title.tscn").instantiate()
+	root.add_child(title)
+	await process_frame
+	title._discard_and_play()
+	await process_frame
+	check(_says(title, "NOT DISCARDED") and title.find_child("Continue", true, false) != null, "the title says so too, and still offers CONTINUE")
+	check(not root.get_node("Loader").busy(), "and doesn't start a game over it")
+	DirAccess.remove_absolute(tmp)
+	title.queue_free()
+	await process_frame
+	store.full = false
+	save.clear()
+	save.browser_put = Callable()
+	save.browser_get = Callable()
+	save.browser_drop = Callable()
+	save.clear()
+	_restore_settings(kept_settings)
+	save.path = "user://run.json"
+
+
+func _loss_settings() -> Dictionary:
+	var st: Node = root.get_node("Settings")
+	var was := {}
+	for key in ["house_ease", "best_service", "best_tickets"]:
+		was[key] = st.get_value(key)
+	return was
+
+
+func _restore_settings(was: Dictionary) -> void:
+	for key in was:
+		root.get_node("Settings").set_value(key, was[key])
+
+
+func _says(under: Node, words: String) -> bool:
+	return under.find_children("*", "Label", true, false).any(func(l): return not l.is_queued_for_deletion() and l.is_visible_in_tree() and l.text.to_upper().contains(words))
 
 
 ## A save that can't be written keeps the last good one, and says no.

@@ -132,6 +132,16 @@ def tap_seen(page, xy, spot, timeout=20):
     raise AssertionError(f'Tap at {xy} never showed in {spot}')
 
 
+def status_line(page):
+    """The strip above the buttons (StatusLine), read as text."""
+    img = Image.open(io.BytesIO(page.screenshot())).convert('L').crop((0, 660, 390, 690))
+    img = ImageOps.invert(ImageOps.autocontrast(img)).resize((1170, 90))
+    data = io.BytesIO()
+    img.save(data, format='PNG')
+    return subprocess.run(['tesseract', 'stdin', 'stdout', '--psm', '6'], input=data.getvalue(),
+                          stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=True).stdout.decode().upper()
+
+
 def cold_close(ctx, page):
     """The tab closes with no warning to the game; a new one opens on the same storage."""
     page.close(run_before_unload=False)
@@ -234,7 +244,9 @@ if __name__ == "__main__":
         find(behind, r'^END TURN')
         tap_seen(behind, END, CLOCK)
         behind.wait_for_timeout(2000)
-        shot(behind, 'stale_tab')   # its status line says NOT SAVED: CHANGED IN ANOTHER TAB
+        shot(behind, 'stale_tab')
+        said = status_line(behind)
+        assert 'ANOTHER TAB' in said, f'the stale tab never said why: {said!r}'
         after = behind.evaluate(READ_SAVE)
         assert (after['_n'], after['_by']) == (newer['_n'], newer['_by']), f'the stale tab saved over the newer one: {after}'
         page.bring_to_front()
