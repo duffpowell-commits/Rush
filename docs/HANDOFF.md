@@ -54,6 +54,14 @@
   numbered (`_n`), the newest wins, and a cleared night leaves a marker so a late file can't bring it back (`save_game.gd`).
   `act()` saves before its sparks. A failed write keeps the last good save and shows NOT SAVED on the status line. CONTINUE keeps the
   picked cook (`sel`). The browser test closes the tab the moment the screen shows the walk, UNDO, FIRE and END TURN.
+- Vig on `1a3d373` (play check passed; source held on three points in `save_game.gd`): (1) `clear()` says whether it worked. If the
+  browser refuses the "cleared" marker it drops the save and tries again, then keeps the marker in the file. (2) Two tabs: every save
+  carries `_by` (which page wrote it). A tab that finds another tab's newer save or erase is `stale`: it writes and clears nothing,
+  shows NOT SAVED: CHANGED IN ANOTHER TAB, and NEW WEEK / RETRY go to the title. CONTINUE makes a tab current. (3) `_check` tests the
+  run and the kitchen of every record before it can win; the newest whole one does. A record hurt only in its kitchen is the last
+  resort: week, bank and upgrades kept, the service starts fresh. Every v1-v10 save still loads (`test_old_saves_are_not_called_damaged`).
+  Browser: `WEB TWO TABS PASS`. A tab whose browser blocks localStorage can't see other tabs (known gap).
+- Not a bug (Vig asked): the Monday after a loss can bring a ticket fewer. `_house_reads` eases the house a point after a lost night.
 - Waiting on: Codex review and a play check. No merge or publish without Duff.
 
 # Dec 1 — Combined candidate `preview/build135-combined` (draft)

@@ -7,6 +7,10 @@ extends Node
 ## Writes go to a temp file first, then replace the real one, so a kill mid-write can't leave
 ## a half-written save. write() says whether the save was really kept.
 
+const Kitchen = preload("res://scripts/kitchen.gd")
+## The run around the kitchen. Every save is written with all of it, so one that's missing a piece is damaged.
+const BLANK := {"level": 1, "score": 0, "cash": 0, "chef_pressure": 0, "perks": [], "cook_perks": {}, "cook_xp": {},
+	"mode": "week", "week": [], "week_walks": []}
 const VERSION := 11   # 11 (Dec 23): this turn's UNDO ("undo", "undo_used") rides with the kitchen; 10 (Dec 1): Mon-Sat week ("mode", "week" grades); 6: paid third-cook ownership no longer expires; migrate prior hires
 # 2 (Rush, Nov 25): adds "kitchen", the service in progress; "lives" dropped
 # 3 (Rush, Nov 25 playtest): the kitchen gains a pass "window"; plates in a cook's hand move onto it
@@ -19,33 +23,51 @@ var path := "user://run.json"
 ## the spot. Every save is numbered ("_n") and the newest one wins. Unset outside a browser; tests put a stand-in here.
 var browser_put := Callable()   # (key, text) -> bool: kept, and read back the same
 var browser_get := Callable()   # (key) -> String: "" when there's none
+var browser_drop := Callable()  # (key): forget it
+## The last write() or clear() was refused because another tab has saved, or erased, the night since this one
+## opened it. read() picks up the newest, and this tab is current again.
+var stale := false
+var _me := "%d-%d" % [Time.get_ticks_usec(), randi()]   # tells this page's saves from another tab's
 var _n := -1                    # number of the last save; -1 = not looked up yet
 var _n_path := ""
+var _seen := ""                 # the browser's save this page last read or wrote
+var _dead := -1                 # saves up to this number were cleared, but the device wouldn't let go of them
 
 
 func _init() -> void:
 	if OS.has_feature("web"):
 		browser_put = _js_put
 		browser_get = _js_get
+		browser_drop = _js_drop
 
 
 func exists() -> bool:
-	if not browser_get.is_valid():
-		return FileAccess.file_exists(path) or FileAccess.file_exists(path + ".tmp")
-	return not _newest().is_empty()
+	return _pick().kind in ["save", "unreadable"]
 
 
 ## True once the save is really kept, in the file or in the browser. False leaves the last good save alone.
 func write(state: Dictionary) -> bool:
 	_count()
+	stale = _is_stale()
+	if stale:
+		return false
 	_n += 1
 	var data := state.duplicate(true)
+	data.merge(BLANK.duplicate(true))
 	data["_version"] = VERSION
 	data["_saved_at"] = Time.get_unix_time_from_system()
 	data["_n"] = _n
+	data["_by"] = _me
 	var text := JSON.stringify(data)
-	var in_browser: bool = browser_put.is_valid() and browser_put.call(_key(), text)
+	var in_browser := _put(text, data)
 	return _write_file(text) or in_browser
+
+
+func _put(text: String, data: Dictionary) -> bool:
+	if not browser_put.is_valid() or not browser_put.call(_key(), text):
+		return false
+	_seen = _id(data)
+	return true
 
 
 func _write_file(text: String) -> bool:
@@ -69,53 +91,155 @@ func _write_file(text: String) -> bool:
 	return DirAccess.rename_absolute(abs_tmp, abs_path) == OK
 
 
-## The saved state, or {} if there's none (or it's unreadable).
+## The saved state, or {} if there's none (or it's unreadable). Reading takes the night up: this tab is current.
 func read() -> Dictionary:
-	var d := _newest()
-	return {} if d.is_empty() else _migrate(d)
+	var got := _pick()
+	_count(true)
+	stale = false
+	return got.d if got.kind == "save" else {}
 
 
-func clear() -> void:
+## True once CONTINUE can't bring the night back. False: another tab's newer night was left alone (stale), or
+## the device wouldn't erase it.
+func clear() -> bool:
 	_count()
+	stale = _is_stale()
+	if stale:
+		return false
+	_n += 1
+	var mark := {"_n": _n, "_by": _me, "_cleared": true}   # a newer "nothing here", so a late file can't bring a lost night back
+	var text := JSON.stringify(mark)
+	var marked := _put(text, mark)
+	if not marked and browser_drop.is_valid():   # no room for the marker: drop the save, which makes room
+		browser_drop.call(_key())
+		marked = _put(text, mark)
 	for p in [path, path + ".tmp"]:
 		if FileAccess.file_exists(p):
 			DirAccess.remove_absolute(ProjectSettings.globalize_path(p))
-	if browser_put.is_valid():   # leave a newer "nothing here", so a late file can't bring a lost night back
-		_n += 1
-		browser_put.call(_key(), JSON.stringify({"_n": _n, "_cleared": true}))
+	if browser_put.is_valid() and not marked:
+		_write_file(text)   # the browser may still hold the night: the marker goes in the file, where it's the newest
+	if not exists():
+		return true
+	_dead = _n   # at least this page won't bring it back
+	return false
 
 
-## The newest save, wherever it is, not migrated yet. {} when there's none, or the newest word is "cleared".
-func _newest() -> Dictionary:
-	# Killed between "delete old" and "rename new" in _write_file(): the temp file is the save.
-	var d := _parse(FileAccess.get_file_as_string(path if FileAccess.file_exists(path) else path + ".tmp")) if FileAccess.file_exists(path) or FileAccess.file_exists(path + ".tmp") else {}
-	var b := _parse(browser_get.call(_key())) if browser_get.is_valid() else {}
-	if not b.is_empty() and (d.is_empty() or _num(b) >= _num(d)):
-		d = b
-	return {} if d.get("_cleared", false) else d
+## What's saved: {"kind": "save", "d"} (migrated), or "cleared", "unreadable" or "none". There can be a file, a file
+## that was being replaced (.tmp) and the browser's copy. The newest whole one wins; the browser's wins a tie.
+func _pick() -> Dictionary:
+	var best := {"kind": "none", "n": -1}
+	var week := {"kind": "none", "n": -1}   # whole but for the kitchen: the last resort, and the service starts fresh
+	var hurt := false
+	for r in _records():
+		match r.kind:
+			"save", "cleared":
+				if r.n > _dead and r.n >= best.n:
+					best = r
+			"week":
+				if r.n > _dead and r.n >= week.n:
+					week = r
+			"unreadable":
+				hurt = true
+	if best.kind != "save" and week.n > best.n:
+		return {"kind": "save", "n": week.n, "d": week.d}
+	return {"kind": "unreadable", "n": -1} if best.kind == "none" and hurt else best
 
 
-static func _parse(text: String) -> Dictionary:
-	var j := JSON.new()
-	return j.data if j.parse(text) == OK and j.data is Dictionary else {}
-
-
-static func _num(d: Dictionary) -> int:
-	var n: Variant = d.get("_n", 0)
-	return int(n) if n is float or n is int else 0
-
-
-## Carry on from the highest number already kept: a new page load starts with no memory of it.
-func _count() -> void:
-	if _n >= 0 and _n_path == path:
-		return
-	_n_path = path
-	_n = 0
-	for p in [path, path + ".tmp"]:
+func _records() -> Array:
+	var out := []
+	for p in [path + ".tmp", path]:
 		if FileAccess.file_exists(p):
-			_n = maxi(_n, _num(_parse(FileAccess.get_file_as_string(p))))
+			out.append(_check(FileAccess.get_file_as_string(p)))
 	if browser_get.is_valid():
-		_n = maxi(_n, _num(_parse(browser_get.call(_key()))))
+		out.append(_check(browser_get.call(_key())))
+	return out
+
+
+## One record. Text that parses isn't always a save: this checks the run around the kitchen, then the kitchen, as
+## the version that wrote it kept them, before anything trusts it (Codex, #73).
+func _check(text: String) -> Dictionary:
+	if text == "":
+		return {"kind": "none", "n": -1}
+	var bad := {"kind": "unreadable", "n": -1}
+	var j := JSON.new()
+	if j.parse(text) != OK or not j.data is Dictionary:
+		return bad
+	var d: Dictionary = j.data
+	var num: Variant = d.get("_n", 0)   # 0: from before saves were numbered
+	if not Kitchen.whole(num) or num < 0 or num > 1e15:
+		return bad
+	var r := {"n": int(num), "id": _id(d)}
+	if d.has("_cleared"):
+		return bad if not d._cleared is bool or not d._cleared else r.merged({"kind": "cleared"})
+	if not _run_ok(d):
+		return bad
+	var whole := _kitchen_shape_ok(d.get("kitchen", {}))
+	if not whole:
+		d.erase("kitchen")
+	d = _migrate(d)
+	var kd: Dictionary = d.get("kitchen", {})
+	if not kd.is_empty() and (not Kitchen.saved_ok(kd) or int(kd.service) != int(d.level)):
+		whole = false
+	if not whole:
+		for key in ["kitchen", "undo", "undo_used", "sel"]:
+			d.erase(key)
+	return r.merged({"kind": "save" if whole else "week", "d": d})
+
+
+## Everything but the kitchen, before _migrate() touches it. Old versions had fewer keys; what's there must be right.
+static func _run_ok(d: Dictionary) -> bool:
+	var v: Variant = d.get("_version", 1)
+	if not Kitchen.whole(v) or v < 1 or not d.has("level") or (v >= 11 and not d.has_all(BLANK.keys())):
+		return false
+	for key in ["level", "score", "cash", "chef_pressure", "temp_buys"]:
+		if d.has(key) and not Kitchen.whole(d[key]):
+			return false
+	var text := func(x): return x is String
+	for key in ["perks", "gone", "week"]:
+		if d.has(key) and not (d[key] is Array and d[key].all(text)):
+			return false
+	for key in ["mode", "levelup"]:
+		if d.has(key) and not d[key] is String:
+			return false
+	var xp: Variant = d.get("cook_xp", {})
+	var earned: Variant = d.get("cook_perks", {})
+	var walks: Variant = d.get("week_walks", [])
+	return d.level >= 1 and xp is Dictionary and xp.values().all(Kitchen.whole) and walks is Array and walks.all(Kitchen.whole) \
+		and earned is Dictionary and earned.values().all(func(x): return x is Array and x.all(text))
+
+
+## Just enough for _migrate() to read an old kitchen. Kitchen.saved_ok() checks the rest once it's up to date.
+static func _kitchen_shape_ok(kd: Variant) -> bool:
+	return kd is Dictionary and (kd.is_empty() or (kd.get("pans") is Array and kd.get("crew") is Array and kd.crew.all(
+		func(c): return c is Dictionary and Kitchen.whole(c.get("at")) and c.get("hand") is Dictionary) and Kitchen.whole(kd.get("service"))))
+
+
+static func _id(d: Dictionary) -> String:
+	return "%d/%s" % [int(d.get("_n", 0)), d.get("_by", "")]   # JSON hands a number back as a float
+
+
+## Has another tab saved or erased since this one last read or wrote? Only the browser's copy can say: each tab has
+## its own view of the file.
+func _is_stale() -> bool:
+	if not browser_get.is_valid():
+		return false
+	var now := _check(browser_get.call(_key()))
+	return now.n >= _n and now.id != _seen if now.has("id") else false
+
+
+## Carry on from the highest number kept. A new page knows none, so it looks; read() looks again.
+func _count(again := false) -> void:
+	if _n_path != path:
+		_n_path = path
+		_n = -1
+		_dead = -1
+	if _n >= 0 and not again:
+		return
+	_n = maxi(_n, 0)
+	for r in _records():
+		_n = maxi(_n, r.n)
+	if browser_get.is_valid():
+		_seen = _check(browser_get.call(_key())).get("id", "")
 
 
 func _key() -> String:   # every game on the studio's page shares one storage, so the key names this one
@@ -127,6 +251,10 @@ func _js_put(key: String, text: String) -> bool:
 	var k := JSON.stringify(key)
 	var v := JSON.stringify(text)
 	return int(str(JavaScriptBridge.eval(js % [k, v, k, v], true))) == 1
+
+
+func _js_drop(key: String) -> void:
+	JavaScriptBridge.eval("(function(){try{localStorage.removeItem(%s)}catch(e){}})()" % JSON.stringify(key), true)
 
 
 func _js_get(key: String) -> String:

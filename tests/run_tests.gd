@@ -2057,12 +2057,16 @@ func test_every_move_is_saved_at_once() -> void:
 ## A stand-in for the browser's own storage, which keeps a save the moment it's handed over.
 class FakeStorage:
 	var kept := {}
-	var full := false
+	var full := false    # no room: a write is refused, a removal still works
+	var stuck := false   # and a removal is refused too
 	func put(key: String, text: String) -> bool:
 		if full:
 			return false
 		kept[key] = text
 		return true
+	func drop(key: String) -> void:
+		if not stuck:
+			kept.erase(key)
 	func fetch(key: String) -> String:
 		return kept.get(key, "")
 
@@ -2105,6 +2109,220 @@ func test_browser_save_wins_when_the_file_is_late() -> void:
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(sv.path))
 	sv.free()
 	again.free()
+
+
+## One browser tab: its own Save and its own file, on the storage both tabs share.
+func _tab(store: FakeStorage, file: String) -> Node:
+	var sv = load("res://scripts/save_game.gd").new()
+	sv.path = "user://%s/run.json" % file
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("user://" + file))
+	sv.browser_put = store.put
+	sv.browser_get = store.fetch
+	sv.browser_drop = store.drop
+	return sv
+
+
+func _drop_tab(sv: Node) -> void:
+	for p in [sv.path, sv.path + ".tmp"]:
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(p))
+	sv.free()
+
+
+## Codex/Vig, build 183: GAME OVER cleared the file, but a browser that refused the "cleared" marker still held the
+## lost night, and CONTINUE came back.
+func test_clear_sticks_when_the_browser_refuses() -> void:
+	for stuck in [false, true]:
+		var store := FakeStorage.new()
+		var sv := _tab(store, "tab_a")
+		check(sv.write({"level": 1, "score": 7}), "a night is saved")
+		store.full = true
+		store.stuck = stuck
+		check(sv.clear(), "a refused marker: the night is still cleared, and clear() says so (stuck %s)" % stuck)
+		check(not sv.exists() and sv.read().is_empty(), "no CONTINUE (stuck %s)" % stuck)
+		var again := _tab(store, "tab_a")   # a new page on the same storage
+		check(not again.exists() and again.read().is_empty(), "and none after a reload (stuck %s)" % stuck)
+		again.free()
+		if stuck:   # nothing at all can be written: say so, and don't bring the night back on this page
+			store.full = false
+			check(sv.write({"level": 1, "score": 8}), "the next night is saved")
+			store.full = true
+			var tmp := ProjectSettings.globalize_path(sv.path + ".tmp")
+			DirAccess.make_dir_absolute(tmp)
+			check(not sv.clear(), "nothing could be erased: clear() says so")
+			check(not sv.exists() and sv.read().is_empty(), "but this page doesn't bring the lost night back")
+			DirAccess.remove_absolute(tmp)
+		_drop_tab(sv)
+
+
+## Two tabs share the browser's storage. The one left behind must not save over the other's newer night, or over
+## its erase. Taking the night up again (CONTINUE) is what makes a tab current.
+func test_a_stale_tab_never_overwrites_a_newer_save() -> void:
+	var store := FakeStorage.new()
+	var a := _tab(store, "tab_a")
+	var b := _tab(store, "tab_b")
+	check(a.write({"level": 1, "score": 1}) and int(b.read().score) == 1, "B opens the night A saved")
+	for i in 5:
+		check(b.write({"level": 1, "score": 10 + i}), "B plays on")
+	check(not a.write({"level": 1, "score": 2}) and a.stale, "A's older night is refused, and A knows why")
+	check(int(b.read().score) == 14 and int(a.read().score) == 14, "B's newer night is kept")
+	check(b.write({"level": 1, "score": 15}) and not a.clear() and a.stale, "A's GAME OVER can't erase B's newer night")
+	check(int(b.read().score) == 15 and b.exists(), "it's still there")
+	check(int(a.read().score) == 15 and a.write({"level": 1, "score": 16}) and not a.stale, "CONTINUE in A picks up the newest, and A can save again")
+	check(not b.write({"level": 1, "score": 3}) and b.stale, "now B is the one left behind")
+	check(int(b.read().score) == 16 and b.clear(), "B takes it up, then loses the night")
+	check(not a.write({"level": 1, "score": 17}) and a.stale and not a.exists(), "A can't bring an erased night back")
+	# The same number from two tabs at once: the one that isn't in the storage is the stale one.
+	a.read()
+	b.read()
+	check(a.write({"level": 1, "score": 20}) and not b.write({"level": 1, "score": 21}) and int(b.read().score) == 20, "a tie goes to the save that landed")
+	_drop_tab(a)
+	_drop_tab(b)
+
+
+## A record that parses isn't always a save. The newest whole one wins, whichever place holds it.
+func test_a_damaged_newer_record_loses_to_a_whole_one() -> void:
+	var store := FakeStorage.new()
+	var sv := _tab(store, "tab_a")
+	var k := Kitchen.new()
+	k.start(1, 5)
+	k.fire(0)
+	check(sv.write({"level": 1, "score": 3, "cash": 40, "perks": ["tray"], "kitchen": k.to_dict()}), "a whole night in both places")
+	var key: String = store.kept.keys()[0]
+	var good: String = store.kept[key]
+	var hurt := {
+		"nothing but a number": func(d): for x in d.keys(): if x != "_n": d.erase(x),
+		"level gone": func(d): d.erase("level"),
+		"level zero": func(d): d.level = 0,
+		"level as text": func(d): d.level = "one",
+		"cash gone": func(d): d.erase("cash"),
+		"cash as a list": func(d): d.cash = [],
+		"perks as text": func(d): d.perks = "tray",
+		"a perk that's a number": func(d): d.perks = [4],
+		"cook perks as a list": func(d): d.cook_perks = [],
+		"a cook's perks as text": func(d): d.cook_perks = {"DEV": "walk"},
+		"week as text": func(d): d.week = "A",
+		"version as a list": func(d): d._version = [],
+		"version zero": func(d): d._version = 0,
+		"cleared as text": func(d): d._cleared = "yes",
+		"kitchen as text": func(d): d.kitchen = "open",
+		"no crew": func(d): d.kitchen.erase("crew"),
+		"a pan that's a number": func(d): d.kitchen.pans[0] = 3,
+		"a ticket with no items": func(d): d.kitchen.tickets[0].erase("items"),
+		"another service's kitchen": func(d): d.kitchen.service = 4,
+	}
+	for what in hurt:
+		for in_browser in [true, false]:
+			var d: Dictionary = JSON.parse_string(good)
+			d["_n"] = int(d._n) + 5
+			hurt[what].call(d)
+			store.kept[key] = JSON.stringify(d) if in_browser else good
+			_put_text(sv.path, good if in_browser else JSON.stringify(d))
+			var got: Dictionary = sv.read()
+			check(int(got.get("cash", -1)) == 40 and got.get("kitchen", {}) is Dictionary and Kitchen.saved_ok(got.get("kitchen")), "%s, newer in %s: the whole save wins" % [what, "the browser" if in_browser else "the file"])
+			var next := _tab(store, "tab_a")
+			next.read()
+			check(next.write({"level": 1, "score": 4}) and int(next.read().score) == 4, "and the next save sticks (%s)" % what)
+			next.free()
+	# A number that isn't one can't win, or push the count out of range.
+	for bad in [-3, 0.5, "9", [], 1e300]:
+		var d: Dictionary = JSON.parse_string(good)
+		d["_n"] = bad
+		d["score"] = 99
+		store.kept[key] = JSON.stringify(d)
+		_put_text(sv.path, good)
+		check(int(sv.read().get("score", -1)) == 3, "a save numbered %s is damaged" % [bad])
+	# Only the kitchen is hurt, everywhere: the week, bank and upgrades are kept, and the service starts fresh.
+	var half: Dictionary = JSON.parse_string(good)
+	half.kitchen.pans[0] = 3
+	store.kept[key] = JSON.stringify(half)
+	_put_text(sv.path, JSON.stringify(half))
+	var week: Dictionary = sv.read()
+	check(int(week.get("cash", -1)) == 40 and week.get("perks") == ["tray"] and not week.has("kitchen") and not week.has("undo"), "a hurt kitchen costs the service, not the week")
+	# Everything is hurt: the title still says so, and a new night saves over it.
+	store.kept[key] = "{broken"
+	_put_text(sv.path, "[1, 2]")
+	check(sv.exists() and sv.read().is_empty(), "nothing readable: SAVED NIGHT UNREADABLE, not a silent NEW GAME")
+	check(sv.write({"level": 1, "score": 6}) and int(sv.read().score) == 6, "and the next night saves over it")
+	_drop_tab(sv)
+
+
+## Old saves have no number and fewer keys. Every version still loads, from the file or the browser, and never as damaged.
+func test_old_saves_are_not_called_damaged() -> void:
+	var store := FakeStorage.new()
+	var sv := _tab(store, "tab_a")
+	var k := Kitchen.new()
+	k.start(3, 9)
+	k.fire(0)
+	k.end_turn()
+	for v in range(1, 11):
+		var d := {"_version": v, "level": 3, "score": 9}
+		if v < 2:
+			d["lives"] = 2
+		if v >= 2:
+			var kd: Dictionary = JSON.parse_string(JSON.stringify(k.to_dict()))
+			if v < 3:
+				kd.erase("window")
+			if v < 5:
+				kd.erase("all_open")
+				kd.pans.pop_back()
+				for c in kd.crew:
+					c.at = mini(int(c.at), 3)
+			if v < 9:
+				kd.erase("guided_opening")
+				kd.erase("walk_limit")
+			d["kitchen"] = kd
+		if v >= 4:
+			d["cash"] = 73
+			d["perks"] = ["temp"]
+		if v >= 7:
+			d["cook_xp"] = {"DEV": 4}
+		if v >= 8:
+			d["chef_pressure"] = 1
+		if v >= 10:
+			d["mode"] = "week"
+			d["week"] = ["A", "B"]
+			d["week_walks"] = [0, 1]
+		_put_text(sv.path, JSON.stringify(d))
+		store.kept.clear()
+		var got: Dictionary = sv.read()
+		check(sv.exists() and int(got.get("level", 0)) == 3 and int(got.get("_version", 0)) == sv.VERSION, "v%d loads" % v)
+		check(v < 2 or Kitchen.saved_ok(got.get("kitchen")), "v%d keeps its service" % v)
+		check(v < 4 or int(got.get("cash", 0)) == 73, "v%d keeps its bank" % v)
+	_drop_tab(sv)
+
+
+## The player hears which one it is, GAME OVER in a stale tab leaves the newer night alone, and NEW WEEK or RETRY
+## there goes to the title instead of dropping them into the other tab's night.
+func test_stale_tab_says_so_in_the_game() -> void:
+	var save: Node = root.get_node("Save")
+	var store := FakeStorage.new()
+	save.path = "user://test_stale_game.json"
+	save.browser_put = store.put
+	save.browser_get = store.fetch
+	save.browser_drop = store.drop
+	save.clear()
+	var game = load("res://scenes/game.tscn").instantiate()
+	root.add_child(game)
+	await process_frame
+	var b := _tab(store, "tab_b")
+	b.path = "user://tab_b/test_stale_game.json"   # the storage key is the file's name
+	check(not b.read().is_empty() and b.write({"level": 2, "score": 30, "cash": 12}), "another tab plays on")
+	game.sel = 0
+	game.tap(game.station_rect(1).get_center())
+	check(game.note.text.contains("CHANGED IN ANOTHER TAB"), "the status line says why ('%s')" % game.note.text)
+	check(int(b.read().score) == 30, "the newer night is untouched")
+	game.game_over()
+	check(b.exists() and int(b.read().get("score", 0)) == 30, "GAME OVER here doesn't erase it")
+	check(game.next_scene() == "res://scenes/title.tscn", "NEW WEEK and RETRY go to the title")
+	game.queue_free()
+	await process_frame
+	b.clear()
+	_drop_tab(b)
+	save.browser_put = Callable()
+	save.browser_get = Callable()
+	save.browser_drop = Callable()
+	save.clear()
+	save.path = "user://run.json"
 
 
 ## A save that can't be written keeps the last good one, and says no.

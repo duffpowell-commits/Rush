@@ -134,7 +134,12 @@ func _play(resume: bool) -> void:
 func _discard_and_play() -> void:
 	if get_node("/root/Loader").busy():
 		return
-	get_node("/root/Save").clear()
+	var save: Node = get_node("/root/Save")
+	if not save.clear() and save.stale:   # another tab saved since this screen was drawn: show that night instead
+		UI.close_sheet(_discard_box)
+		get_node("/root/Subs").cue("[Not discarded — this night changed in another tab]")
+		_build()
+		return
 	get_node("/root/Loader").go("res://scenes/game.tscn")
 
 

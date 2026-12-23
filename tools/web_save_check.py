@@ -220,5 +220,29 @@ if __name__ == "__main__":
             shot(page, f'cold_close_{name}')
             print(f'COLD CLOSE {name.upper()} kept')
         print('WEB COLD CLOSE PASS')
+        # Two tabs on the same night (Codex/Vig, build 183): the one left behind must not save over the newer one.
+        behind, page = page, ctx.new_page()
+        page.goto(URL, wait_until='load')
+        find(page, r'^CONTINUE.*MONDAY', tap=True)
+        find(page, r'^END TURN')
+        page.touchscreen.tap(*END)
+        newer = save_matching(page, lambda s: s.get('kitchen', {}).get('turn') == 2)
+        behind.bring_to_front()
+        behind.wait_for_timeout(1000)
+        if any(re.search(r'^RESUME$', text) for text, _ in lines(behind)):   # losing focus may have paused it
+            find(behind, r'^RESUME$', tap=True)
+        find(behind, r'^END TURN')
+        tap_seen(behind, END, CLOCK)
+        behind.wait_for_timeout(2000)
+        shot(behind, 'stale_tab')   # its status line says NOT SAVED: CHANGED IN ANOTHER TAB
+        after = behind.evaluate(READ_SAVE)
+        assert (after['_n'], after['_by']) == (newer['_n'], newer['_by']), f'the stale tab saved over the newer one: {after}'
+        page.bring_to_front()
+        page.reload(wait_until='load')
+        find(page, r'^CONTINUE.*MONDAY', tap=True)
+        find(page, r'^END TURN')
+        kept = save_matching(page, lambda s: s['_n'] > newer['_n'])
+        assert kept['kitchen']['turn'] == 2, f'the newer night changed: {kept}'
+        print('WEB TWO TABS PASS')
         browser.close()
         print('WEB SAVE RELOAD CONTINUE DISCARD PASS')

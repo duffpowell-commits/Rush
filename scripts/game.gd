@@ -66,7 +66,7 @@ var cook_xp := {}            # productive work banked on completed services
 var cook_perks := {}         # cook name -> perk ids earned tonight (8.5 plan #4: level-ups, Duff's pick)
 var _undo := {}               # the state before the last move this turn (8.5 plan #4: one UNDO a turn)
 var _undo_used := false
-var _not_saved := false      # the last save failed
+var _not_saved := ""         # why the last save failed ("" = it was kept)
 var undo_btn: Button
 var _lvl_box: VBoxContainer   # the LEVEL UP sheet while it's up
 var gone: Array = []         # cooks who walked out tonight: gone for the rest of the night (Duff's pick, Nov 26)
@@ -201,11 +201,11 @@ func _undo_ok(u: Variant) -> bool:
 
 
 func checkpoint() -> void:
-	var kept: bool = _save.write(state())
-	if kept == _not_saved:   # it just broke, or just came good: say so
-		_not_saved = not kept
-		if _not_saved:
-			get_node("/root/Subs").cue("[Not saved — storage is full or blocked]")
+	var why := "" if _save.write(state()) else ("CHANGED IN ANOTHER TAB" if _save.stale else "STORAGE FULL OR BLOCKED")
+	if why != _not_saved:   # it just broke, or just came good: say so
+		_not_saved = why
+		if why != "":
+			get_node("/root/Subs").cue("[Not saved — this night changed in another tab]" if _save.stale else "[Not saved — storage is full or blocked]")
 		_show_news()
 	saved.emit()
 
@@ -213,7 +213,7 @@ func checkpoint() -> void:
 ## The status line: what just happened, and NOT SAVED for as long as saves are failing.
 func _show_news() -> void:
 	if note != null:
-		note.text = " | ".join((["NOT SAVED: STORAGE FULL OR BLOCKED"] if _not_saved else []) + k.events)   # a bar between events: they ran together as one sentence
+		note.text = " | ".join((["NOT SAVED: " + _not_saved] if _not_saved != "" else []) + k.events)   # a bar between events: they ran together as one sentence
 
 
 func bug_state() -> String:
@@ -1057,7 +1057,7 @@ func victory() -> void:
 	box.add_child(keep)
 	var fresh := UI.button("NEW WEEK", func():
 		_save.clear()
-		get_node("/root/Loader").go("res://scenes/game.tscn"), 88)
+		get_node("/root/Loader").go(next_scene()), 88)
 	fresh.name = "NewWeek"
 	box.add_child(fresh)
 	box.add_child(UI.button("TITLE", quit_to_title))
@@ -3359,7 +3359,7 @@ func game_over() -> void:
 	# 8.5 pass: a loss keeps a foothold. RETRY replays the service you lost with tonight's upgrades.
 	var retry := MenuArt.primary(UI.button(("RETRY %s" % day_name(level)) if in_week() else "RETRY SERVICE %d" % level, retry_service, 88))
 	retry.name = "Retry"
-	var again := UI.button("NEW WEEK", func(): get_node("/root/Loader").go("res://scenes/game.tscn"), 88)
+	var again := UI.button("NEW WEEK", func(): get_node("/root/Loader").go(next_scene()), 88)
 	again.name = "NewWeek"
 	var title := UI.button("TITLE", quit_to_title)
 	sheet_box.add_child(retry)
@@ -3370,11 +3370,17 @@ func game_over() -> void:
 		get_tree().create_timer(1.0).timeout.connect(func(): if is_instance_valid(b): b.disabled = false)
 
 
+## Where NEW WEEK and RETRY go. Another tab has a newer night (Codex, #73): the title offers it, rather than this
+## screen dropping the player into the middle of it.
+func next_scene() -> String:
+	return "res://scenes/title.tscn" if _save.stale else "res://scenes/game.tscn"
+
+
 ## Replay the service that was lost: same night, same bank and upgrades, fresh tickets.
 func retry_service() -> void:
 	_save.write({"level": level, "score": _night_before, "cash": cash, "chef_pressure": chef_pressure, "perks": perks.duplicate(),
 		"cook_perks": cook_perks.duplicate(true), "cook_xp": cook_xp.duplicate(), "mode": mode, "week": week_grades.duplicate(), "week_walks": week_walks.duplicate()})   # earned perks stay; a pending pick was for the service you beat; a walked-out cook comes back
-	get_node("/root/Loader").go("res://scenes/game.tscn")
+	get_node("/root/Loader").go(next_scene())
 
 
 func _notification(what: int) -> void:
