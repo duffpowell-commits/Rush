@@ -2205,6 +2205,23 @@ func test_refused_saves_dont_hide_another_tab() -> void:
 	_drop_tab(b)
 
 
+## Vig, build 184: GAME OVER logged "Failed to save IDB file system: undefined". The browser copies files to disk in the
+## background, listing them first and reading them a moment later: a file deleted in between fails the whole copy.
+## So in a browser the marker replaces the file, and nothing is ever deleted under it.
+func test_a_browser_erase_never_deletes_the_file() -> void:
+	var store := FakeStorage.new()
+	var sv := _tab(store, "tab_a")
+	check(sv.write({"level": 1, "score": 5}) and sv.clear() and not sv.exists(), "a night is saved, then lost")
+	check(FileAccess.file_exists(sv.path), "the file is still there for the copy to read")
+	var left: Variant = JSON.parse_string(FileAccess.get_file_as_string(sv.path)) if FileAccess.file_exists(sv.path) else {}
+	check(left is Dictionary and left.get("_cleared") == true and not left.has("score"), "and it says the night is gone")
+	store.kept.clear()   # even if the browser's copy is lost
+	var fresh := _tab(store, "tab_a")
+	check(not fresh.exists() and fresh.read().is_empty() and fresh.write({"level": 1, "score": 6}), "a new page finds no night, and can save the next one")
+	fresh.free()
+	_drop_tab(sv)
+
+
 ## Two tabs share the browser's storage. The one left behind must not save over the other's newer night, or over
 ## its erase. Taking the night up again (CONTINUE) is what makes a tab current.
 func test_a_stale_tab_never_overwrites_a_newer_save() -> void:
@@ -2491,6 +2508,8 @@ func test_saved_before_feedback_and_picked_cook_kept() -> void:
 	check(seen.size() > 0 and seen[0] and game.fx.size() > 0, "FIRE was on disk before its sparks (%s, %d fx)" % [seen, game.fx.size()])
 	game.tap(game.cook_pos(1))
 	check(game.sel == 1, "MO is picked")
+	game = await _quit_and_continue(game, false)
+	check(game.sel == 1, "a cook picked and not moved yet is kept too (Vig, build 184)")
 	game.tap(game.station_rect(Kitchen.PASS_IX).get_center())
 	check(game.k.crew[1].at == Kitchen.PASS_IX, "MO walks")
 	game = await _quit_and_continue(game, false)

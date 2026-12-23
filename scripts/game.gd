@@ -2506,7 +2506,7 @@ func _select_cook(c: int) -> void:
 	sel = c
 	_sync_guide_actor(false)
 	get_node("/root/Audio").sfx("click")
-	_after_move()
+	_acted()   # CONTINUE keeps the cook you picked, before they've moved too (Vig, build 184)
 
 
 ## A tap at a point on the field (also used by the autoplay bot).

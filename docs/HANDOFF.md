@@ -65,6 +65,9 @@
   still whole on every page, GAME OVER and the title say so, and NEW WEEK / RETRY go to the title. (2) `_is_stale` compares only which
   save the browser holds, never the count, because refused saves move a tab's own count on. A file remembers the browser save it
   follows (`_over`), so another tab's later save beats it on reload too. Two saves at the same instant are still not atomic.
+- Vig's play check of `3b9fce4` (passed, two follow-ups): GAME OVER logged "Failed to save IDB file system: undefined". `clear()` deleted
+  the file while Godot's background copy to disk was between listing it and reading it, which fails that whole copy. In a browser the
+  marker now replaces the file and nothing is deleted. Picking a cook saves too, so CONTINUE keeps the pick before they move.
 - Not a bug (Vig asked): the Monday after a loss can bring a ticket fewer. `_house_reads` eases the house a point after a lost night.
 - Waiting on: Codex review and a play check. No merge or publish without Duff.
 

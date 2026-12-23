@@ -112,9 +112,13 @@ func clear() -> bool:
 	# A newer "nothing here", so a late file or a refused browser can't bring a lost night back.
 	var mark := {"_n": _n, "_by": _me, "_over": _seen_n, "_cleared": true}
 	var text := JSON.stringify(mark)
-	if browser_put.is_valid() and not _put(text, mark) and not _swap_for(text, mark) and not _write_file(text):
-		return false   # the last good file is untouched
-	if not browser_put.is_valid() or _seen == _id(mark):   # the browser holds the marker (or there's no browser): the files can go
+	if browser_put.is_valid():
+		# The marker replaces the file. Deleting it would break the browser's copy to disk, which lists the files first
+		# and reads them a moment later ("Failed to save IDB file system: undefined" at GAME OVER, Vig, build 184).
+		var in_browser := _put(text, mark) or _swap_for(text, mark)
+		if not _write_file(text) and not in_browser:
+			return false   # the last good file is untouched
+	else:
 		for p in [path, path + ".tmp"]:
 			if FileAccess.file_exists(p):
 				DirAccess.remove_absolute(ProjectSettings.globalize_path(p))

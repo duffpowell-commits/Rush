@@ -170,6 +170,8 @@ if __name__ == "__main__":
                                            '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'])
         ctx = browser.new_context(viewport={'width': 390, 'height': 780}, has_touch=True,
                                   is_mobile=True, device_scale_factor=1)
+        complaints = []   # the browser's copy of user:// to disk must never fail (Vig, build 184)
+        ctx.on('console', lambda m: complaints.append(m.text) if 'IDB' in m.text else None)
         page = ctx.new_page()
         page.goto(URL, wait_until='load')
         find(page, r'^SKIP$', tap=True)
@@ -257,4 +259,5 @@ if __name__ == "__main__":
         assert kept['kitchen']['turn'] == 2, f'the newer night changed: {kept}'
         print('WEB TWO TABS PASS')
         browser.close()
+        assert not complaints, f'saving to disk failed: {complaints}'
         print('WEB SAVE RELOAD CONTINUE DISCARD PASS')
