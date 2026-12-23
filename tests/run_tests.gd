@@ -2054,6 +2054,134 @@ func test_every_move_is_saved_at_once() -> void:
 	save.path = "user://run.json"
 
 
+## A stand-in for the browser's own storage, which keeps a save the moment it's handed over.
+class FakeStorage:
+	var kept := {}
+	var full := false
+	func put(key: String, text: String) -> bool:
+		if full:
+			return false
+		kept[key] = text
+		return true
+	func fetch(key: String) -> String:
+		return kept.get(key, "")
+
+
+## Vig, build 182: a browser writes user:// a moment late, so a tab closed right after FIRE went back a move.
+## The save goes to the browser's own storage too, and the newest one wins.
+func test_browser_save_wins_when_the_file_is_late() -> void:
+	var sv = load("res://scripts/save_game.gd").new()
+	sv.path = "user://test_mirror.json"
+	var store := FakeStorage.new()
+	sv.browser_put = store.put
+	sv.browser_get = store.fetch
+	sv.clear()
+	check(not sv.exists() and sv.read().is_empty(), "nothing saved yet")
+	check(sv.write({"level": 1, "score": 1}), "first save")
+	var late := FileAccess.get_file_as_string(sv.path)   # what the tab's disk still holds after a cold close
+	check(sv.write({"level": 1, "score": 2}), "second save")
+	_put_text(sv.path, late)
+	check(int(sv.read().score) == 2, "the browser's newer save wins over a late file")
+	# Storage blocked (private mode) or full: the file is newer, and it wins.
+	store.full = true
+	check(sv.write({"level": 1, "score": 3}), "blocked storage still saves to the file")
+	check(int(sv.read().score) == 3, "and the newer file wins")
+	store.full = false
+	# GAME OVER clears it. A late file must not bring the lost night back.
+	var lost := FileAccess.get_file_as_string(sv.path)
+	sv.clear()
+	_put_text(sv.path, lost)
+	check(not sv.exists() and sv.read().is_empty(), "a cleared night stays cleared")
+	check(sv.write({"level": 1, "score": 4}) and sv.exists() and int(sv.read().score) == 4, "the next night saves over it")
+	# A new page load starts with no memory of the count.
+	var again = load("res://scripts/save_game.gd").new()
+	again.path = sv.path
+	again.browser_put = store.put
+	again.browser_get = store.fetch
+	check(again.write({"level": 1, "score": 5}) and int(again.read().score) == 5, "a fresh page's first save is still the newest")
+	store.kept[store.kept.keys()[0]] = "{broken"
+	check(int(again.read().score) == 5, "junk in the browser's storage falls back to the file")
+	again.clear()
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(sv.path))
+	sv.free()
+	again.free()
+
+
+## A save that can't be written keeps the last good one, and says no.
+func test_failed_write_keeps_the_last_save() -> void:
+	var sv = load("res://scripts/save_game.gd").new()
+	sv.path = "user://test_nowrite.json"
+	sv.clear()
+	check(sv.write({"score": 1}), "a good save")
+	DirAccess.make_dir_absolute(ProjectSettings.globalize_path(sv.path + ".tmp"))   # a folder where the temp file goes: the write must fail
+	check(not sv.write({"score": 2}), "a failed write says so")
+	check(int(sv.read().score) == 1, "and the last good save is still there")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(sv.path + ".tmp"))
+	check(sv.write({"score": 3}) and int(sv.read().score) == 3, "and it recovers")
+	sv.clear()
+	sv.free()
+
+
+## The player hears about it: the status line says NOT SAVED until a save works again.
+func test_not_saved_is_shown() -> void:
+	var save: Node = root.get_node("Save")
+	save.path = "user://test_notsaved.json"
+	save.clear()
+	var game = load("res://scenes/game.tscn").instantiate()
+	root.add_child(game)
+	await process_frame
+	game.sel = 0
+	DirAccess.make_dir_absolute(ProjectSettings.globalize_path(save.path + ".tmp"))
+	game.tap(game.station_rect(1).get_center())
+	check(game.k.crew[0].at == 1 and game.note.text.contains("NOT SAVED"), "a failed save shows ('%s')" % game.note.text)
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(save.path + ".tmp"))
+	game.act()
+	check(not game.note.text.contains("NOT SAVED") and int(save.read().kitchen.pans[1].tid) > 0, "the next good save clears it ('%s')" % game.note.text)
+	game.queue_free()
+	await process_frame
+	save.clear()
+	save.path = "user://run.json"
+
+
+## The save is written before the sparks and sounds, so nothing the player sees is ahead of it. And CONTINUE keeps
+## the cook you had picked (Vig, build 182: MO came back as DEV).
+func test_saved_before_feedback_and_picked_cook_kept() -> void:
+	var save: Node = root.get_node("Save")
+	save.path = "user://test_order.json"
+	save.clear()
+	var game = load("res://scenes/game.tscn").instantiate()
+	root.add_child(game)
+	await process_frame
+	game.sel = 0
+	var seen := []
+	var spy := func(): seen.append(not (save.read().kitchen.pans[0] as Dictionary).is_empty() and game.fx.is_empty())
+	game.saved.connect(spy)
+	game.act()
+	check(seen.size() > 0 and seen[0] and game.fx.size() > 0, "FIRE was on disk before its sparks (%s, %d fx)" % [seen, game.fx.size()])
+	game.tap(game.cook_pos(1))
+	check(game.sel == 1, "MO is picked")
+	game.tap(game.station_rect(Kitchen.PASS_IX).get_center())
+	check(game.k.crew[1].at == Kitchen.PASS_IX, "MO walks")
+	game = await _quit_and_continue(game, false)
+	check(game.sel == 1, "CONTINUE keeps MO picked (sel %d)" % game.sel)
+	for junk in [9, -1, "x", 0.5, null, []]:
+		var d: Dictionary = save.read()
+		d["sel"] = junk
+		save.write(d)
+		game = await _quit_and_continue(game, false)
+		check(game.sel == 0 and game.k.crew[1].at == Kitchen.PASS_IX, "a damaged pick falls back to the first cook: %s" % [junk])
+	game.queue_free()
+	await process_frame
+	save.clear()
+	save.path = "user://run.json"
+
+
+func _put_text(path: String, text: String) -> void:
+	var f := FileAccess.open(path, FileAccess.WRITE)
+	f.store_string(text)
+	f.close()
+
+
 func _quit_and_continue(game: Node, save_first := true) -> Node:
 	if save_first:
 		game.checkpoint()

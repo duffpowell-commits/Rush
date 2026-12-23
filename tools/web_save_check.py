@@ -17,8 +17,15 @@ URL, OUTPUT = sys.argv[1:3] if __name__ == "__main__" else ("", "/tmp/rush-brows
 shots = pathlib.Path(OUTPUT)
 shots.mkdir(parents=True, exist_ok=True)
 
-# Godot's Emscripten IDBFS stores the real save file in FILE_DATA. Read only.
+# Godot's Emscripten IDBFS stores the real save file in FILE_DATA, and the game keeps a second copy in
+# localStorage. Read only, newest one wins, same as save_game.gd.
 READ_SAVE = """async () => {
+  let kept = null;
+  try { kept = JSON.parse(localStorage.getItem('rush/run.json')); } catch (e) {}
+  const newest = file => {
+    const d = kept && (!file || (kept._n || 0) >= (file._n || 0)) ? kept : file;
+    return d && !d._cleared ? d : null;
+  };
   for (const db of await indexedDB.databases()) {
     const handle = await new Promise((ok, fail) => {
       const r = indexedDB.open(db.name); r.onsuccess = () => ok(r.result); r.onerror = fail;
@@ -33,11 +40,11 @@ READ_SAVE = """async () => {
       });
       for (const [key, value] of entries) {
         if (String(key).endsWith('/run.json') && value.contents)
-          return JSON.parse(new TextDecoder().decode(value.contents));
+          return newest(JSON.parse(new TextDecoder().decode(value.contents)));
       }
     } finally { handle.close(); }
   }
-  return null;
+  return newest(null);
 }"""
 
 
@@ -106,7 +113,23 @@ def find(page, pattern, timeout=60, tap=False):
     raise AssertionError(f'Visible canvas text missing: {pattern}; last OCR: {found}')
 
 
-FRY = (150, 402)   # the FRY station's middle on this 390x780 screen (service 1)
+# Where things sit on this 390x780 screen in service 1, and the still spots that show each one happened.
+FRY, UNDO, FIRE, END = (150, 402), (318, 48), (81, 716), (309, 716)
+FRY_SIGN, TICKET, CLOCK = (110, 346, 192, 370), (8, 168, 92, 184), (150, 22, 240, 48)
+
+
+def tap_seen(page, xy, spot, timeout=20):
+    """Tap, and come back the moment the screen shows it: no extra wait for the save to land."""
+    look = lambda: np.asarray(Image.open(io.BytesIO(page.screenshot())).convert('RGB').crop(spot), dtype=np.int16)
+    before = look()
+    assert np.abs(look() - before).mean() < 1, f'{spot} is moving on its own'
+    page.touchscreen.tap(*xy)
+    until = time.monotonic() + timeout
+    while time.monotonic() < until:
+        if np.abs(look() - before).mean() > 2.5:
+            return
+    page.screenshot(path=str(shots / 'failure.png'))
+    raise AssertionError(f'Tap at {xy} never showed in {spot}')
 
 
 def cold_close(ctx, page):
@@ -178,29 +201,24 @@ if __name__ == "__main__":
         save_matching(page, lambda s: s.get('_saved_at', 0) > fresh['_saved_at'] and
                              s.get('kitchen', {}).get('turn') == 0)
         shot(page, 'fresh_night_reloaded')
-        # Cold closes (Vig, build 181): the tab goes away with no PAUSE, no quit and no wait for the save.
-        # Each time the reopened game must hold the last thing the player saw happen.
+        # Cold closes (Vig, builds 181-182): the tab goes the moment the screen shows the move, with no PAUSE and
+        # no wait for the save. The reopened game must hold exactly what the player saw.
         find(page, r'^RESUME$', tap=True)
         find(page, r'^END TURN')
-        page.touchscreen.tap(*FRY)   # DEV walks from the grill
-        find(page, r'^UNDO$')
-        page = cold_close(ctx, page)
-        walked = save_matching(page, lambda s: s.get('kitchen', {}).get('turn') == 0, timeout=5)
-        assert walked['kitchen']['crew'][0]['at'] == 1 and walked['undo'] and not walked['undo_used'], walked
-        find(page, r'^CONTINUE.*MONDAY', tap=True)
-        shot(page, 'cold_close_walk_kept')
-        find(page, r'^UNDO$', tap=True)
-        page = cold_close(ctx, page)
-        undone = save_matching(page, lambda s: s.get('kitchen', {}).get('turn') == 0, timeout=5)
-        assert undone['kitchen']['crew'][0]['at'] == 0 and undone['undo_used'], undone
-        find(page, r'^CONTINUE.*MONDAY', tap=True)
-        find(page, r'^END TURN', tap=True)
-        page = cold_close(ctx, page)
-        ended = save_matching(page, lambda s: 'kitchen' in s, timeout=5)
-        assert ended['kitchen']['turn'] == 1 and not ended['undo_used'], ended
-        find(page, r'^CONTINUE.*MONDAY', tap=True)
-        find(page, r'^PAUSE$')
-        shot(page, 'cold_close_minute_kept')
+        for name, xy, spot, right in [
+            ('walk', FRY, FRY_SIGN, lambda s: s['kitchen']['crew'][0]['at'] == 1 and s['undo'] and not s['undo_used']),
+            ('undo', UNDO, FRY_SIGN, lambda s: s['kitchen']['crew'][0]['at'] == 0 and s['undo_used']),
+            ('fire', FIRE, TICKET, lambda s: s['kitchen']['pans'][0].get('dish') and s['kitchen']['crew'][0]['ap'] == 2),
+            ('end_turn', END, CLOCK, lambda s: s['kitchen']['turn'] == 1 and s['kitchen']['pans'][0].get('dish') and not s['undo_used']),
+        ]:
+            tap_seen(page, xy, spot)
+            page = cold_close(ctx, page)
+            kept = save_matching(page, lambda s: 'kitchen' in s, timeout=5)
+            assert right(kept), f'{name} was lost: {kept}'
+            find(page, r'^CONTINUE.*MONDAY', tap=True)
+            find(page, r'^END TURN')
+            shot(page, f'cold_close_{name}')
+            print(f'COLD CLOSE {name.upper()} kept')
         print('WEB COLD CLOSE PASS')
         browser.close()
         print('WEB SAVE RELOAD CONTINUE DISCARD PASS')

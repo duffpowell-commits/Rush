@@ -49,6 +49,11 @@
   `_acted()` now saves after every walk, action, UNDO and END TURN (`test_every_move_is_saved_at_once`; a real cold tab close in
   `tools/web_save_check.py`, `WEB COLD CLOSE PASS`). `_after_move()` stays a redraw only. `saved_ok` also knows the menu: dishes, item
   states, prep stations, perks and twists.
+- Vig on `2475465`: FIRE still went back a move in a real browser, and an instant UNDO or END TURN could too. A browser writes user://
+  late and in the background, so on web the save also goes to localStorage (`rush/run.json`), which keeps it on the spot. Saves are
+  numbered (`_n`), the newest wins, and a cleared night leaves a marker so a late file can't bring it back (`save_game.gd`).
+  `act()` saves before its sparks. A failed write keeps the last good save and shows NOT SAVED on the status line. CONTINUE keeps the
+  picked cook (`sel`). The browser test closes the tab the moment the screen shows the walk, UNDO, FIRE and END TURN.
 - Waiting on: Codex review and a play check. No merge or publish without Duff.
 
 # Dec 1 — Combined candidate `preview/build135-combined` (draft)

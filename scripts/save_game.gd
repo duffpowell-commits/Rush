@@ -5,7 +5,7 @@ extends Node
 ## Save.exists(). GAME OVER calls Save.clear().
 ##
 ## Writes go to a temp file first, then replace the real one, so a kill mid-write can't leave
-## a half-written save.
+## a half-written save. write() says whether the save was really kept.
 
 const VERSION := 11   # 11 (Dec 23): this turn's UNDO ("undo", "undo_used") rides with the kitchen; 10 (Dec 1): Mon-Sat week ("mode", "week" grades); 6: paid third-cook ownership no longer expires; migrate prior hires
 # 2 (Rush, Nov 25): adds "kitchen", the service in progress; "lives" dropped
@@ -14,25 +14,56 @@ const VERSION := 11   # 11 (Dec 23): this turn's UNDO ("undo", "undo_used") ride
 #   keeps every station open (its tickets may need saute in service 1)
 # 4 (Rush, Nov 25): "cash" (banked tips) and "perks" (upgrades bought tonight) carry between services
 var path := "user://run.json"
+## In a browser user:// reaches the disk a moment after the game writes it, so a tab closed right after a tap
+## came back a move behind (Vig, build 182). The save goes to the browser's own storage too, which keeps it on
+## the spot. Every save is numbered ("_n") and the newest one wins. Unset outside a browser; tests put a stand-in here.
+var browser_put := Callable()   # (key, text) -> bool: kept, and read back the same
+var browser_get := Callable()   # (key) -> String: "" when there's none
+var _n := -1                    # number of the last save; -1 = not looked up yet
+var _n_path := ""
+
+
+func _init() -> void:
+	if OS.has_feature("web"):
+		browser_put = _js_put
+		browser_get = _js_get
 
 
 func exists() -> bool:
-	return FileAccess.file_exists(path) or FileAccess.file_exists(path + ".tmp")
+	if not browser_get.is_valid():
+		return FileAccess.file_exists(path) or FileAccess.file_exists(path + ".tmp")
+	return not _newest().is_empty()
 
 
+## True once the save is really kept, in the file or in the browser. False leaves the last good save alone.
 func write(state: Dictionary) -> bool:
+	_count()
+	_n += 1
 	var data := state.duplicate(true)
 	data["_version"] = VERSION
 	data["_saved_at"] = Time.get_unix_time_from_system()
+	data["_n"] = _n
+	var text := JSON.stringify(data)
+	var in_browser: bool = browser_put.is_valid() and browser_put.call(_key(), text)
+	return _write_file(text) or in_browser
+
+
+func _write_file(text: String) -> bool:
 	var tmp := path + ".tmp"
 	var f := FileAccess.open(tmp, FileAccess.WRITE)
 	if f == null:
 		push_warning("save failed: %s" % FileAccess.get_open_error())
 		return false
-	f.store_string(JSON.stringify(data))
+	var ok := f.store_string(text)
+	f.flush()
+	ok = ok and f.get_error() == OK
 	f.close()
 	var abs_tmp := ProjectSettings.globalize_path(tmp)
 	var abs_path := ProjectSettings.globalize_path(path)
+	if not ok:   # a full disk: drop the half-written one, keep the last good one
+		push_warning("save failed: couldn't write it all")
+		DirAccess.remove_absolute(abs_tmp)
+		return false
 	if FileAccess.file_exists(path):
 		DirAccess.remove_absolute(abs_path)
 	return DirAccess.rename_absolute(abs_tmp, abs_path) == OK
@@ -40,20 +71,67 @@ func write(state: Dictionary) -> bool:
 
 ## The saved state, or {} if there's none (or it's unreadable).
 func read() -> Dictionary:
-	if not exists():
-		return {}
-	# Killed between "delete old" and "rename new" in write(): the temp file is the save.
-	var p := path if FileAccess.file_exists(path) else path + ".tmp"
-	var j := JSON.new()
-	if j.parse(FileAccess.get_file_as_string(p)) != OK or typeof(j.data) != TYPE_DICTIONARY:
-		return {}
-	return _migrate(j.data)
+	var d := _newest()
+	return {} if d.is_empty() else _migrate(d)
 
 
 func clear() -> void:
+	_count()
 	for p in [path, path + ".tmp"]:
 		if FileAccess.file_exists(p):
 			DirAccess.remove_absolute(ProjectSettings.globalize_path(p))
+	if browser_put.is_valid():   # leave a newer "nothing here", so a late file can't bring a lost night back
+		_n += 1
+		browser_put.call(_key(), JSON.stringify({"_n": _n, "_cleared": true}))
+
+
+## The newest save, wherever it is, not migrated yet. {} when there's none, or the newest word is "cleared".
+func _newest() -> Dictionary:
+	# Killed between "delete old" and "rename new" in _write_file(): the temp file is the save.
+	var d := _parse(FileAccess.get_file_as_string(path if FileAccess.file_exists(path) else path + ".tmp")) if FileAccess.file_exists(path) or FileAccess.file_exists(path + ".tmp") else {}
+	var b := _parse(browser_get.call(_key())) if browser_get.is_valid() else {}
+	if not b.is_empty() and (d.is_empty() or _num(b) >= _num(d)):
+		d = b
+	return {} if d.get("_cleared", false) else d
+
+
+static func _parse(text: String) -> Dictionary:
+	var j := JSON.new()
+	return j.data if j.parse(text) == OK and j.data is Dictionary else {}
+
+
+static func _num(d: Dictionary) -> int:
+	var n: Variant = d.get("_n", 0)
+	return int(n) if n is float or n is int else 0
+
+
+## Carry on from the highest number already kept: a new page load starts with no memory of it.
+func _count() -> void:
+	if _n >= 0 and _n_path == path:
+		return
+	_n_path = path
+	_n = 0
+	for p in [path, path + ".tmp"]:
+		if FileAccess.file_exists(p):
+			_n = maxi(_n, _num(_parse(FileAccess.get_file_as_string(p))))
+	if browser_get.is_valid():
+		_n = maxi(_n, _num(_parse(browser_get.call(_key()))))
+
+
+func _key() -> String:   # every game on the studio's page shares one storage, so the key names this one
+	return "rush/" + path.get_file()
+
+
+func _js_put(key: String, text: String) -> bool:
+	var js := "(function(){try{localStorage.setItem(%s,%s);return localStorage.getItem(%s)===%s?1:0}catch(e){return 0}})()"
+	var k := JSON.stringify(key)
+	var v := JSON.stringify(text)
+	return int(str(JavaScriptBridge.eval(js % [k, v, k, v], true))) == 1
+
+
+func _js_get(key: String) -> String:
+	var got: Variant = JavaScriptBridge.eval("(function(){try{return localStorage.getItem(%s)||''}catch(e){return ''}})()" % JSON.stringify(key), true)
+	return got if got is String else ""
 
 
 ## Old saves keep loading: bump VERSION and upgrade here when the save format changes.

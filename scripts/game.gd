@@ -10,6 +10,8 @@ extends Control
 ## GAME OVER -> try again / title, checkpoint autosave + CONTINUE, left-handed layout, low
 ## graphics, colorblind-safe colours with shape cues, subtitles for sound cues, vibration.
 
+signal saved   # a checkpoint was written (or tried): autoplay and tests listen
+
 const UI = preload("res://scripts/ui.gd")
 const SettingsSheet = preload("res://scripts/settings_sheet.gd")
 const BugReport = preload("res://scripts/bug_report.gd")
@@ -64,6 +66,7 @@ var cook_xp := {}            # productive work banked on completed services
 var cook_perks := {}         # cook name -> perk ids earned tonight (8.5 plan #4: level-ups, Duff's pick)
 var _undo := {}               # the state before the last move this turn (8.5 plan #4: one UNDO a turn)
 var _undo_used := false
+var _not_saved := false      # the last save failed
 var undo_btn: Button
 var _lvl_box: VBoxContainer   # the LEVEL UP sheet while it's up
 var gone: Array = []         # cooks who walked out tonight: gone for the rest of the night (Duff's pick, Nov 26)
@@ -139,6 +142,9 @@ func _ready() -> void:
 			lives = lives_max - k.walked
 			score = _night_before + k.served
 			_restore_undo(d)
+			var picked: Variant = d.get("sel")   # the cook you had picked
+			if Kitchen.whole(picked) and picked >= 0 and picked < k.crew.size() and not k.crew[int(picked)].out:
+				sel = int(picked)
 	_build()
 	if levelup != "":   # quit on the grade sheet with a pick owed: it comes first, then the service
 		between = true
@@ -160,6 +166,7 @@ func state() -> Dictionary:
 		d["kitchen"] = k.to_dict()
 		d["undo"] = _undo.duplicate(true)   # this turn's UNDO rides along with it (Vig, build 179)
 		d["undo_used"] = _undo_used
+		d["sel"] = sel
 	return d
 
 
@@ -194,7 +201,19 @@ func _undo_ok(u: Variant) -> bool:
 
 
 func checkpoint() -> void:
-	_save.write(state())
+	var kept: bool = _save.write(state())
+	if kept == _not_saved:   # it just broke, or just came good: say so
+		_not_saved = not kept
+		if _not_saved:
+			get_node("/root/Subs").cue("[Not saved — storage is full or blocked]")
+		_show_news()
+	saved.emit()
+
+
+## The status line: what just happened, and NOT SAVED for as long as saves are failing.
+func _show_news() -> void:
+	if note != null:
+		note.text = " | ".join((["NOT SAVED: STORAGE FULL OR BLOCKED"] if _not_saved else []) + k.events)   # a bar between events: they ran together as one sentence
 
 
 func bug_state() -> String:
@@ -505,8 +524,7 @@ func _refresh_hud() -> void:
 	end_btn.modulate = Color(1.25, 1.15, 0.65) if next_tap == "END" else Color.WHITE
 	if undo_btn != null:   # only while there's a move to take back this turn
 		undo_btn.visible = not _undo.is_empty() and not _undo_used and not k.done and not between and not over
-	if note != null:
-		note.text = " | ".join(k.events)   # a bar between events: they ran together as one sentence
+	_show_news()
 
 
 # ---------------------------------------------------------------- PLAY
@@ -627,6 +645,7 @@ func act(dedicated_rush := false) -> void:
 	var before := _snap()
 	if k.act_here(sel, pick_tid, dedicated_rush, pick_ix):
 		_undo = before
+		checkpoint()   # kept before the first spark: nothing you see is ahead of the save (Vig, build 182)
 		_crew_action[sel] = [what, Time.get_ticks_msec() + 700]
 		var snd: String = {"FIRE": "fire", "RUSH": "rush", "PLATE": "plate", "RUN": "bell", "PREP": "click"}.get(what, "good")
 		get_node("/root/Audio").sfx(snd, 1.12 if what == "RUN" and k.served > served_before else randf_range(0.95, 1.05))
@@ -661,7 +680,7 @@ func act(dedicated_rush := false) -> void:
 					_fx_burst(c, UI.key("good"), 24)
 					_fx_text(Vector2(field.size.x / 2, _rail_y() + 120), "TABLE OUT!", UI.ACCENT, 40)
 					_shake(4.0)
-	_acted()
+	_after_move()
 
 
 # ---------------------------------------------------------------- juice (Nov 25, step 3)
@@ -1552,9 +1571,9 @@ func bot_play_turn() -> void:
 ## A cook moved, acted or took a move back, or the minute ended: save it now. The save used to wait for PAUSE
 ## or leaving, so a browser tab closed cold lost the last walk or minute (Vig, build 181).
 func _acted() -> void:
-	_after_move()
 	if not between and not over:
 		checkpoint()
+	_after_move()
 
 
 func _after_move() -> void:
