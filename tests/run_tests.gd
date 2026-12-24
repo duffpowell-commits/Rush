@@ -1468,6 +1468,33 @@ func test_guide_tracks_ticket_station_and_ended_state() -> void:
 	g.free()
 
 
+## Fresh review of #67 (Dec 22): at HUGE the third arrival was cut mid-number, so "10m" read as "1".
+func test_next_line_never_cuts_an_arrival() -> void:
+	var g = load("res://scripts/game.gd").new()
+	var k := Kitchen.new()
+	k.start(1)
+	k.incoming = [
+		{"arrive": k.turn + 5, "ticket": {"items": [1, 2], "big": false}},
+		{"arrive": k.turn + 8, "ticket": {"items": [1, 2, 3], "big": true}},
+		{"arrive": k.turn + 10, "ticket": {"items": [1], "big": false}},
+	]
+	g.k = k
+	var font := ThemeDB.fallback_font
+	var whole := ["NEXT: 2 dishes 5m", "NEXT: 2 dishes 5m · BIG table 8m", "NEXT: 2 dishes 5m · BIG table 8m · 1 dish 10m"]
+	for px in range(120, 620, 4):   # every width stands in for a text size: only whole arrivals, as many as fit
+		var line: String = g.next_line(font, px)
+		var w := func(v: String) -> float: return font.get_string_size(v, HORIZONTAL_ALIGNMENT_LEFT, -1, UI.font_size(18)).x
+		if line.contains(" in "):
+			check(w.call(line) <= px, "the full wording is only used when it fits (%d)" % px)
+			continue
+		var best: String = whole[0]
+		for v in whole:
+			if w.call(v) <= px:
+				best = v
+		check(line == best, "NEXT shows the arrivals that fit, whole, at %d px: '%s'" % [px, line])
+	g.free()
+
+
 func test_final_guide_selects_runner() -> void:
 	var g = load("res://scripts/game.gd").new()
 	var k := Kitchen.new()

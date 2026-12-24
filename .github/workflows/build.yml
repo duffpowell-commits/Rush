@@ -71,6 +71,13 @@ jobs:
             grep -q '^MOBILE TOUCH PASS' "touch-$size.log"
             ! grep -qE '^FAIL|SCRIPT ERROR' "touch-$size.log"
           done
+      - name: Station assignment readability (390px)
+        run: |
+          set -euo pipefail
+          export XDG_DATA_HOME=$(mktemp -d)
+          timeout 120 xvfb-run -a -s "-screen 0 1080x1920x24" godot --path . --rendering-driver opengl3 --resolution 390x780 --script tests/station_assignment_render.gd -- --shots="$PWD/renders/station-assignments" 2>&1 | tee station-assignments.log
+          grep -q '^STATION ASSIGNMENT PASS$' station-assignments.log
+          ! grep -qE '^FAIL|SCRIPT ERROR' station-assignments.log
       - name: Saved night launch and title confirmation
         run: |
           set -euo pipefail

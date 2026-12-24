@@ -13,7 +13,8 @@ static func open(parent: Node) -> VBoxContainer:
 	var box := UI.sheet(parent, 500)
 	MenuArt.diner_sheet(box)
 	box.add_child(UI.label("SETTINGS", 28, UI.ACCENT))
-	var scroll := ScrollContainer.new()
+	var scroll := SettingsScroll.new()
+	scroll.sheet = box.get_meta("sheet")
 	scroll.custom_minimum_size = Vector2(0, 600)
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	box.add_child(scroll)
@@ -26,7 +27,6 @@ static func open(parent: Node) -> VBoxContainer:
 	_toggle(col, s, "GAME MUSIC", "game_music")
 	_slider(col, s, "SOUND EFFECTS", "sfx", 0.0, 1.0)
 	_slider(col, s, "BRIGHTNESS", "gamma", 0.6, 1.6)
-	_toggle(col, s, "VIBRATION", "vibration")
 	if s.DEFAULTS.has("pace"):   # Rush: how hard the kitchen pushes (the house still reads you on top)
 		var paces := ["RELAXED", "NORMAL", "SLAMMED"]
 		var pace_b := UI.button("PACE: " + paces[clampi(int(s.get_value("pace")), 0, 2)])
@@ -35,14 +35,15 @@ static func open(parent: Node) -> VBoxContainer:
 			s.set_value("pace", (clampi(int(s.get_value("pace")), 0, 2) + 1) % 3)
 			pace_b.text = "PACE: " + paces[int(s.get_value("pace"))])
 		col.add_child(pace_b)
+	_toggle(col, s, "VIBRATION", "vibration")
 	var text_b := UI.button("TEXT SIZE: " + s.text_name())
 	text_b.name = "text_size"
 	text_b.pressed.connect(func():
 		s.set_value("text_size", (int(s.get_value("text_size")) + 1) % s.TEXT_SCALES.size())
-		_reopen(box, parent))
+		_reopen(box, parent, text_b))
 	col.add_child(text_b)
 	_toggle(col, s, "SUBTITLES", "subtitles")
-	_toggle(col, s, "HIGH CONTRAST", "high_contrast", func(): _reopen(box, parent))
+	_toggle(col, s, "HIGH CONTRAST", "high_contrast", func(): _reopen(box, parent, col.get_node("high_contrast")))
 	_toggle(col, s, "COLORBLIND COLORS", "colorblind")
 	_toggle(col, s, "LEFT-HANDED CONTROLS", "left_handed")
 	_toggle(col, s, "INVERT LOOK", "invert_y")
@@ -73,9 +74,19 @@ static func _open_credits(parent: Node) -> void:
 	box.add_child(UI.button("DONE", func(): UI.close_sheet(box)))
 
 
-static func _reopen(box: VBoxContainer, parent: Node) -> void:
+static func _reopen(box: VBoxContainer, parent: Node, active: Button) -> void:
+	var anchor_y := active.get_global_rect().get_center().y
+	var row_name := active.name
 	UI.close_sheet(box)
-	open(parent)
+	var rebuilt := open(parent)
+	var tree := parent.get_tree()
+	await tree.process_frame
+	await tree.process_frame
+	if not is_instance_valid(rebuilt) or not rebuilt.is_inside_tree():
+		return
+	var row := rebuilt.find_child(row_name, true, false) as Button
+	var scroll := row.get_parent().get_parent() as ScrollContainer
+	scroll.scroll_vertical += roundi(row.get_global_rect().get_center().y - anchor_y)
 
 
 static func _toggle(col: Control, s: Node, title: String, key: String, after: Callable = Callable()) -> void:
@@ -145,3 +156,88 @@ class _Capture extends Node:
 		get_viewport().set_input_as_handled()
 		done.call(e)
 		queue_free()
+
+
+## Arbitrate vertical touch drags before child buttons or sliders receive a press.
+class SettingsScroll extends ScrollContainer:
+	var sheet: Control
+	var finger := -1
+	var suppress_mouse := false
+	var start: Vector2
+	var offset := 0
+	var scrolling := false
+	var horizontal := false
+
+	func _input(event: InputEvent) -> void:
+		if not is_visible_in_tree() or get_tree().get_nodes_in_group("sheet").back() != sheet:
+			finger = -1
+			return
+		# Godot emits a second mouse stream for touches. Only the resolved tap
+		# or horizontal slider drag should reach child controls.
+		if event is InputEventMouse and event.device == InputEvent.DEVICE_ID_EMULATION:
+			if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
+				var pos: Vector2 = make_input_local(event).position
+				suppress_mouse = Rect2(Vector2.ZERO, size).has_point(pos) and not get_v_scroll_bar().get_rect().has_point(pos)
+			if suppress_mouse:
+				get_viewport().set_input_as_handled()
+				if event is InputEventMouseButton and not event.pressed:
+					suppress_mouse = false
+				return
+		if event is InputEventKey and event.pressed:
+			match event.keycode:
+				KEY_PAGEDOWN: scroll_vertical += roundi(size.y * 0.8)
+				KEY_PAGEUP: scroll_vertical -= roundi(size.y * 0.8)
+				KEY_HOME: scroll_vertical = 0
+				KEY_END: scroll_vertical = roundi(get_v_scroll_bar().max_value)
+				_: return
+			get_viewport().set_input_as_handled()
+		elif event is InputEventScreenTouch or event is InputEventScreenDrag:
+			var pos := make_input_local(event).position as Vector2
+			if event is InputEventScreenTouch and event.pressed:
+				if finger != -1 or not Rect2(Vector2.ZERO, size).has_point(pos):
+					return
+				if get_v_scroll_bar().get_rect().has_point(pos):
+					return
+				finger = event.index
+				start = pos
+				offset = scroll_vertical
+				scrolling = false
+				horizontal = false
+			elif event.index != finger:
+				return
+			elif event is InputEventScreenDrag:
+				var delta := pos - start
+				if not scrolling and not horizontal and delta.length() >= 12:
+					scrolling = absf(delta.y) >= absf(delta.x)
+					horizontal = not scrolling
+					if horizontal:
+						_mouse(start, true)
+				if scrolling:
+					scroll_vertical = offset - roundi(delta.y)
+				elif horizontal:
+					var motion := InputEventMouseMotion.new()
+					motion.position = get_global_transform_with_canvas() * pos
+					motion.button_mask = MOUSE_BUTTON_MASK_LEFT
+					get_viewport().push_input(motion, true)
+			else:
+				finger = -1
+				if not scrolling:
+					if not horizontal and not event.canceled:
+						_mouse(start, true)
+					if horizontal or not event.canceled:
+						_mouse(pos, false)
+			get_viewport().set_input_as_handled()
+		elif event is InputEventMouseButton and event.pressed and get_global_rect().has_point(event.position):
+			match event.button_index:
+				MOUSE_BUTTON_WHEEL_DOWN: scroll_vertical += 64
+				MOUSE_BUTTON_WHEEL_UP: scroll_vertical -= 64
+				_: return
+			get_viewport().set_input_as_handled()
+
+	func _mouse(pos: Vector2, down: bool) -> void:
+		var click := InputEventMouseButton.new()
+		click.position = get_global_transform_with_canvas() * pos
+		click.button_index = MOUSE_BUTTON_LEFT
+		click.button_mask = MOUSE_BUTTON_MASK_LEFT if down else 0
+		click.pressed = down
+		get_viewport().push_input(click, true)

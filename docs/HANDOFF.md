@@ -1,3 +1,10 @@
+# Dec 22 — settings and board readability stack brought up to main (draft, Claude)
+
+- PR #67 holds #63 to #66: station lines, pending walks, the full NEXT and PACE rows, and a Settings list that keeps its place and scrolls by touch.
+- Main `c1f8dda` merged in (Godot 4.8, Foxboard library props). This file was the only clash.
+- A fresh review found the NEXT line cut mid-number at HUGE text ("10m" read as "1"). It now shows only the arrivals that fit, whole (`next_line`, `test_next_line_never_cuts_an_arrival`).
+- Waiting on: Codex's look at the merge and that fix, then a play check on the Godot 4.8 build. The older play passes were on 4.7 builds.
+
 # Dec 20 — Foxboard library R5: first real consumer pull (draft, Claude)
 
 - Base: main `87cf9ac`. Branch `claude/foxboard-r5-consumer-pull`. Plan: Foxboard PR #26 R5.
@@ -13,6 +20,20 @@
 - Open: the props also ride inside Rush-release.apk (same Android preset; unreachable there, no DEV MENU).
   Torque/Duff: keep for the prototype, or strip `assets/lib/*` from release exports in a follow-up.
 - Waiting on: Codex cross-review, then fresh-eyes. No merge or publish.
+
+# Dec 5 — T-027 pending walk
+
+Candidate based on frozen #63 at `fe1daef75548d67b4b60e76fda21aa29664242e0`. The solid link and initial follow the last station the portrait reached. During transit, a dashed link marks the destination. The existing movement model still decides when moves cost AP and when actions become available.
+
+The [390×780 Godot captures](renders/pending-walk/) pair pending and arrived frames at normal and large text sizes, with high contrast off and on. The fixture taps FRY from GRILL with the last available move and two other cooks at a busy PASS. It holds the drawing clock for the pending frame and advances the existing animation for arrival. Independent normal-input phone-size review is pending.
+
+# Dec 3 — Station assignment readability (draft, Codex)
+
+- Parent: owner-accepted main `5234059b00df89de56a8311ea54ad9805c88b5b8`. Scope: drawing only, not a gameplay change.
+- Cook-to-station connectors now have a 7-unit coloured stroke (was 4), a 13-unit dark outline (was 8), separate anchors and staggered branches for shared stations, and first-letter labels on the station edge. Existing cook names are the matching non-colour cue. No changes to Jo's art, purchase, progression, kitchen rules, touch hitboxes, saves or economy.
+- [Before and after real engine captures, 390×780](renders/station-assignments/) cover two/three cooks, split stations, busy PASS, normal/contrast and large text. The new fixture failed 16 anchor-separation checks on the original renderer, then passed with distinct anchors/lanes/colours and unchanged kitchen state.
+- Run `tools/test.sh`, `tools/autoplay.sh`, and `godot --path . --resolution 390x780 --script tests/station_assignment_render.gd -- --shots=DIR` (display required). CI adds the latter alongside the existing mobile touch checks.
+- Next: independent exact-head review, including visual assessment of the busy PASS. No merge or release authorized. Nexus board unavailable from Cloud; builder proceeded following Duff's continuation instruction, board checkpoint/claim not recorded there.
 
 # Dec 1 — Build 145 polish: Blitzo's top 5 (draft, Claude studio loop)
 
