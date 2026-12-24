@@ -426,7 +426,7 @@ changes, how far it got. Never give it the target score or the change list.
 - Godot 4.8 `--headless` for tests; autoplay needs xvfb (the script handles it).
 - Commit and push in separate commands (the Claude hook checks a push before the commit exists).
 - Never force-push; the pre-push hook blocks rewriting the remote branch.
-- Never add the `duff-ok` label (rule-lock); rule-file changes need Duff's tap.
+- Rule-file changes go in their own PR and say why. (Duff retired the `duff-ok` label on Dec 23, 2026.)
 - Nothing posts publicly (ads, socials) without Duff's yes. No AI disclosure in marketing copy.
 - Signing uses the shared keystone (secret KEYSTONE_PASS). Never make a new key.
 - Shop rows sit in a ScrollContainer at big text sizes; autoplay's `_click_node` scrolls to them.
