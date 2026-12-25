@@ -120,6 +120,70 @@ func test_bug_report_text() -> void:
 	check(BugReport.issue_url(t).contains("/issues/new?"), "issue link")
 
 
+func test_rush_export_keeps_referenced_art() -> void:
+	var presets := ConfigFile.new()
+	var result := presets.load("res://export_presets.cfg")
+	check(result == OK, "read export_presets.cfg")
+	if result != OK:
+		return
+
+	# Full paths and UID references in shipped text resources, plus the tutorial's
+	# runtime art names. The first step has no literal res:// path in the sheet.
+	var reference := RegEx.create_from_string('res://[^\\s"\']+?\\.(?:png|jpe?g|webp|svg)|uid://[a-z0-9]+')
+	var sources := PackedStringArray(["res://project.godot"])
+	for folder in ["scripts", "scenes", "shaders", "branding", "assets"]:
+		_rush_export_sources("res://" + folder, sources)
+	var tutorial = preload("res://scripts/how_to_play.gd")
+	for section in ["preset.0", "preset.1"]:
+		var expected := "Android" if section == "preset.0" else "Web"
+		check(presets.get_value(section, "name", "") == expected, expected + " preset exists")
+		var filters := PackedStringArray()
+		for filter in str(presets.get_value(section, "exclude_filter", "")).split(",", false):
+			filters.append(filter.strip_edges())
+		check("assets/art/foxboard/*" in filters, expected + " excludes the Foxboard drafts")
+
+		var art := {}
+		for source in sources:
+			if _rush_export_filter_matches(source, filters):
+				continue
+			for match_result in reference.search_all(FileAccess.get_file_as_string(source)):
+				var path := match_result.get_string()
+				if path.begins_with("uid://"):
+					var id := ResourceUID.text_to_id(path)
+					if not ResourceUID.has_id(id):
+						continue
+					path = ResourceUID.get_id_path(id)
+				if path.get_extension().to_lower() in ["png", "jpg", "jpeg", "webp", "svg"] and "%" not in path:
+					art[path] = source
+		for step in tutorial.STEPS:
+			art["res://assets/art/%s.png" % step[0]] = "HOW TO PLAY"
+		for option in presets.get_section_keys(section + ".options"):
+			if option.begins_with("launcher_icons/"):
+				var icon_path := str(presets.get_value(section + ".options", option))
+				if not icon_path.is_empty():
+					art[icon_path] = option
+
+		for path in art:
+			var reference_label := "%s: %s (%s)" % [expected, path, art[path]]
+			check(ResourceLoader.exists(path, "Texture2D"), reference_label + " exists")
+			check(not _rush_export_filter_matches(path, filters), reference_label + " remains in the export")
+
+
+func _rush_export_sources(folder: String, sources: PackedStringArray) -> void:
+	for name in DirAccess.get_files_at(folder):
+		if name.get_extension() in ["gd", "gdshader", "tscn", "tres", "json", "csv", "cfg", "txt"]:
+			sources.append(folder.path_join(name))
+	for name in DirAccess.get_directories_at(folder):
+		_rush_export_sources(folder.path_join(name), sources)
+
+
+func _rush_export_filter_matches(path: String, filters: PackedStringArray) -> bool:
+	for filter in filters:
+		if path.trim_prefix("res://").matchn(filter) or path.matchn(filter):
+			return true
+	return false
+
+
 # ---------------------------------------------------------------- house standards (GROK_STANDARDS.md)
 
 ## 11. Every game action works on keyboard AND gamepad, and remaps survive a restart.
