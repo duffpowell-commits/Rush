@@ -1,20 +1,20 @@
 # Rush crew campaign
 
-**Design draft for Duff.** A player can lose a service, keep the cooks who stayed and build a stronger line next week. A cook who quits leaves a real vacancy. This document changes no rules in the running game. Duff decides the open questions before coding.
+**Design draft for Duff.** Surviving cooks carry progression forward as the player builds a stronger line across weeks. What a lost week costs is still Duff’s decision. A cook who quits leaves a real vacancy. This document changes no rules in the running game. Duff decides the open questions before coding.
 
-**Reading key.** Locked rules come from Duff’s December decisions. “Today” describes the linked source on main at `19dbbed5feeb028c40505b27c802bf89d43ccedc`. Proposals illustrate how the rules could work. Every new balance value, including any change to a current default, is open for Duff.
+**Reading key.** Locked rules come from Duff’s December decisions, including the Dec 10 “RUSH — DIRECTOR CREATIVE LOCK” as cited in the independent review of PR #76. “Today” describes the linked source on main at `19dbbed5feeb028c40505b27c802bf89d43ccedc`. Proposals illustrate how the rules could work. Every new balance value, including any change to a current default, is open for Duff.
 
 ## The active crew
 
-**Locked.** At most three cooks work the line. A cook taking a break still occupies a place. Starters and hires count alike. Each cook has a distinct personality and a specialty that develops through service.
+**Locked.** At most three cooks work the line. Starters and hires count alike. Each cook has a distinct personality and a specialty that develops through service.
 
 **Today.** [Kitchen.start](../scripts/kitchen.gd) starts with Dev and Mo unless they have left. [The game screen](../scripts/game.gd) knows Dev, Mo and Jo by name for portraits, experience and perk choices.
 
-**Proposal.** Track each cook by a lasting identity. Give the player a reason to recognize that cook on the next shift. For example, a calm grill specialist could handle pressure at a hot station differently from an impatient runner who excels at clearing the pass. These are examples only. Show the consequence before the player chooses a cook. Changing slots or sharing a specialty never transfers experience.
+**Proposal.** A cook taking a break still occupies a place under the cap. Track each cook by a lasting identity. Give the player a reason to recognize that cook on the next shift. For example, a calm grill specialist could handle pressure at a hot station differently from an impatient runner who excels at clearing the pass. These are examples only. Show the consequence before the player chooses a cook. Changing slots or sharing a specialty never transfers experience.
 
 ## Survivors and the next week
 
-**Locked.** Surviving cooks keep their identity, experience, earned perks and specialty progress across weeks, including after a loss. A new week belongs to the same campaign.
+**Locked.** Surviving cooks retain their progression and carry forward. A new week belongs to the same campaign. The lock does not settle the cost of a lost week or the exact retention terms after a loss.
 
 **Today.** [`new_week()`, `game_over()` and `_service_done()`](../scripts/game.gd) have different effects. NEW WEEK clears the run. A loss clears it before the player chooses what to do. Winning Saturday checkpoints into endless before counting the win. Best results live separately in settings.
 
@@ -22,13 +22,14 @@
 
 | Player choice | What happens to this campaign |
 | --- | --- |
-| NEW WEEK after victory or loss | Return to Monday with survivors and departures intact. Start a fresh weekly grade and walk record. Resolve any earned perk choice exactly once. |
-| RETRY after loss | Restart the lost service. Keep earned progress, prior completed grades, purchases and bank. Give no rewards for the failed attempt. Apply all committed departures before dealing. |
+| NEW WEEK after victory | Return to Monday with survivors and departures intact. Start a fresh weekly grade and walk record. Resolve any earned perk choice exactly once. |
+| NEW WEEK after loss (proposal; Duff’s answer required) | Return to Monday with permanent departures intact. Survivor progression, carryover and any loss cost follow the rule Duff approves; keeping everything at no cost is not locked. |
+| RETRY after loss | Restart the lost service. Proposed carryover of earned progress, prior completed grades, purchases and bank is subject to Duff’s decision on loss costs. Give no rewards for the failed attempt. Apply all committed departures before dealing. |
 | KEEP COOKING after Saturday | Continue into the existing endless mode with the same crew history. Preserve the completed week without awarding its win again on reload. |
 | CONTINUE | Resume the saved decision or turn, including a pending hire or perk choice. Never silently advance past a decision. |
 | Confirm a fresh campaign | Use the existing [title discard confirmation](../scripts/title.gd) as the model. Explain the loss of campaign progress before clearing it. Cancelling keeps the campaign. |
 
-**Open for Duff.** Which banked tips, kitchen upgrades, pressure, fatigue and supplies carry into Monday? How does an endless run return to a new campaign week? What ends a campaign besides a confirmed reset?
+**Open for Duff.** What does losing a week cost, and exactly what survivor progression and other campaign progress carry into NEW WEEK or RETRY after a loss? Which banked tips, kitchen upgrades, pressure, fatigue and supplies carry into Monday? How does an endless run return to a new campaign week? What ends a campaign besides a confirmed reset?
 
 ## Quitting is permanent
 
@@ -38,11 +39,11 @@
 
 **Proposal.** Record every committed departure with the turn result, including simultaneous quits and quits on the losing turn. Save a recoverable loss decision before showing it. Exclude departed identities from the roster, shop, pending perk awards and future deals. A move undo cannot cross END TURN. If the last cook leaves, route through hiring before service. A player without cash must have a viable recovery path without resurrecting anyone.
 
-**Open for Duff.** Should an empty or otherwise unplayable line get an emergency hire on credit or at no cost? Decide the terms, repayment rules and when that help applies. Until there is a viable crew, never start an impossible shift.
+**Open for Duff.** The locked rule is “hiring is a decision, not free resurrection.” Should an empty or otherwise unplayable line get an emergency hire on credit or another recovery path? A no-cost hire would loosen that locked rule and needs Duff’s explicit approval. Decide the terms, repayment rules and when that help applies. Until there is a viable crew, never start an impossible shift.
 
 ## A random hire when short
 
-**Locked.** While the crew is below the cap, keep a random new hire in the shop with a visible personality and specialty. At capacity remove the offer. A replacement earns their own progress.
+**Locked.** While the crew is below the cap, keep a random new hire in the shop with a visible personality and specialty. At capacity remove the offer. A replacement earns their own progress. Hiring is a decision, not free resurrection.
 
 **Today.** [THIRD COOK](../scripts/upgrades.gd) costs $45 and sets `temp`. It grants a single hire. [Kitchen](../scripts/kitchen.gd) takes the first entry from `TEMPS`, so the purchase always brings Jo. Losing a cook does not create a new offer.
 
@@ -52,7 +53,7 @@
 
 ## More orders, tired cooks and shortages
 
-**Locked.** Demand grows. Fatigue and ingredient shortages complicate service. Every challenge needs advance warning and a way to win with the crew and resources actually available.
+**Locked.** Demand grows. Fatigue and ingredient shortages complicate service. Every challenge needs advance warning and a way to win with the crew and resources actually available. The prior approved 86 It prototype stays isolated until Duff says otherwise; existing equipment, station and cosmetics decisions remain in force.
 
 **Today.** [`count_for()` and `start()`](../scripts/kitchen.gd) shape arrivals and big tables. [The game](../scripts/game.gd) adjusts pace and previews the next service. Current stress and rest act within service. A fresh cook starts without stress. These systems do not define persistent fatigue or an ingredient budget.
 
@@ -67,7 +68,7 @@
 
 **Proposed fairness check.** For each dealt challenge, demonstrate a legal sequence that clears the service under the real action, station, stock, stress and walk rules. Check the combined deal again after a permanent departure on RETRY. If no solution can be demonstrated, soften the conflicting demand or replace it before showing the deal. Test the fallback too. A warning after the last useful choice is too late. A player can still lose through their own decisions.
 
-**Open for Duff.** Decide the growth curve and ceiling, event frequency and combinations, ticket mix and spacing, warning lead, fatigue gain, penalties and recovery, stock levels, consumption, shortage duration, replacements and restocking costs. Decide how much pressure eases after a loss and which constraints can soften first.
+**Open for Duff.** Should campaign shortages grow from the isolated 86 It prototype, or remain a separate system? Decide the growth curve and ceiling, event frequency and combinations, ticket mix and spacing, warning lead, fatigue gain, penalties and recovery, stock levels, consumption, shortage duration, replacements and restocking costs. Decide how much pressure eases after a loss and which constraints can soften first.
 
 ## A changing Saturday finale
 
@@ -85,7 +86,9 @@
 
 ## Free, turn-based and upright
 
-**Locked.** The full game is free. No ads, purchase gates, real-time countdowns or timed waits for hiring, rest or another attempt. Today’s ticket clocks advance through play. Thinking, reading warnings and putting the phone down must never spend a turn. Keep the [upright phone layout](../project.godot) and current tactical controls. Keep the current 2D kitchen. A 3D kitchen is for later.
+**Locked.** The full game is free. No ads, purchase gates, real-time countdowns or timed waits for hiring, rest or another attempt. Today’s ticket clocks advance through play. Thinking, reading warnings and putting the phone down must never spend a turn. Keep the [upright phone layout](../project.godot) and current tactical controls. Keep the current 2D kitchen. A 3D kitchen is for later. Cosmetic rewards give no power and stay separate from crew progression. The voice is dry line-cook humor in real kitchen language.
+
+**Documentation conflict.** The older [pitch](PITCH.md) still lists a premium price of about $4.99–$6.99. The Dec 10 free-game lock supersedes it; correcting the pitch is a separate change.
 
 ## Keep both browser saves working
 
@@ -95,7 +98,7 @@
 
 ## Acceptance examples for the future build
 
-- Lose a veteran on the last turn. Retry, reload and start another week. The veteran stays gone and the survivor keeps their progress. Repeat with a hired cook and with everyone leaving together.
+- Lose a veteran on the last turn. Retry, reload and start another week. The veteran stays gone; the survivor retains the progression Duff approves for a loss, and any approved loss cost applies exactly once. Repeat with a hired cook and with everyone leaving together.
 - Reach the shop short and broke. Recover to a winnable service. Reload before and after buying. The offer stays stable, the payment occurs once and the roster never exceeds the cap.
 - Play a short-handed Saturday with fatigue and a shortage. Verify the warning precedes a useful action and replay a winning sequence. Finish the week, reload and check the win counted once. Reach a different finale next week.
 - Resume older paid-hire and endless saves. Test a delayed file, a stale tab, blocked storage and a damaged copy. Check pause, resume, move undo and normal touch input on an upright phone-sized screen.
